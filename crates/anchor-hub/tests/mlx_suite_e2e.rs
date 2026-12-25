@@ -78,8 +78,8 @@ async fn shared_mlx_text_suite_retains_real_generation_and_replays() {
         .unwrap()
         .starts_with("3.11."));
     assert_eq!(report.memory.len(), export.attempts.len());
-    assert_eq!(session.formula_version, 2);
-    assert_eq!(session.config.suite_version, 5);
+    assert_eq!(session.formula_version, 3);
+    assert_eq!(session.config.suite_version, anchor_hub::SUITE_VERSION);
     let mut legacy = export.clone();
     legacy.session.formula_version = 1;
     let legacy_metrics = legacy.recalculate().unwrap();
@@ -149,7 +149,7 @@ async fn shared_mlx_text_suite_retains_real_generation_and_replays() {
             terminal["worker_ns"].as_u64().unwrap() - first_sample["worker_ns"].as_u64().unwrap();
         assert_eq!(
             m.decode_tps.value,
-            (count > 1).then(|| (count - 1) as f64 * 1e9 / ns as f64)
+            (count >= 64).then(|| (count - 1) as f64 * 1e9 / ns as f64)
         );
         assert_eq!(
             terminal["mlx"]["token_ids"].as_array().unwrap().len() as u64,

@@ -106,7 +106,16 @@ try {
         const runs = await run(['bench', 'run', model, '--runtime', runtime, '--repeats', 'fast', '--json']);
         assert.equal(runs.length, 9); assert.equal(new Set(runs.map(r => r.prompt_id)).size, 9);
         assert(runs.every(r => r.ttft_ms_median !== null));
-        if (runtime === 'ollama') assert(runs.every(r => r.decode_tps_median !== null), 'decode is reported on the installed Ollama version');
+        if (runtime === 'ollama') {
+            // A decode rate needs 64 tokens in every repeat; how long a real model's other answers run is up to the model.
+            for (const r of runs) {
+                const samples = await run(['bench', 'samples', r.id, '--runtime', runtime, '--json']);
+                assert.equal(samples.length, r.repeats);
+                assert.equal(r.decode_tps_median !== null, samples.every(s => s.eval_count >= 64), r.prompt_id + ': ' + samples.map(s => s.eval_count));
+            }
+            assert.equal(runs.find(r => r.prompt_id === 'classify').decode_tps_median, null);
+            assert(runs.some(r => r.decode_tps_median !== null), 'decode is reported on the installed Ollama version');
+        }
         let selected = model;
         if (runtime === 'mlx') {
             const entry = (await run(['models', 'catalog', '--runtime', runtime, '--json'])).find(m => m.id === model);

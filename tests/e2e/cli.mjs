@@ -2,10 +2,12 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { tmpdir, totalmem } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { prefixCache } from './prefix-cache.mjs';
 import { terminalDriver } from './terminal.mjs';
 import { terminalWorkflows } from './terminal-workflows.mjs';
 import { terminalEdges } from './terminal-edges.mjs';
@@ -34,17 +36,39 @@ function ggufHeader(a) {
     return Buffer.concat([Buffer.from('GGUF'), u32(3), u64(0), u64(kvs.length), ...kvs]);
 }
 let chatAnswer = 'Fixture answer';
+// `refusal`: a non-200 {"error"} reply. `cutOff`: answers run out of context instead of finishing.
+let refusal = null, cutOff = false;
+const promptCache = prefixCache();
+// registry.ollama.ai double: a model that exists only as a manifest, a config and a GGUF header.
+const remote = { layer: 'sha256:' + 'e'.repeat(64), config: 'sha256:' + 'f'.repeat(64), size: 4920753328, down: false };
+function registry(req, res) {
+    const [, name, kind, ref] = req.url.match(/^\/registry\/([^/]+)\/(manifests|blobs)\/(.+)$/) ?? [];
+    const send = (status, value) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+    if (remote.down) return send(503, { errors: [{ code: 'UNAVAILABLE', message: 'service unavailable' }] });
+    if (name === 'remote' && kind === 'manifests' && ['7b', 'latest'].includes(ref))
+        return send(200, { schemaVersion: 2, config: { mediaType: 'application/vnd.docker.container.image.v1+json', digest: remote.config, size: 485 }, layers: [{ mediaType: 'application/vnd.ollama.image.model', digest: remote.layer, size: remote.size }, { mediaType: 'application/vnd.ollama.image.template', digest: 'sha256:' + 'c'.repeat(64), size: 1429 }] });
+    if (kind === 'manifests') return send(404, { errors: [{ code: 'MANIFEST_UNKNOWN', message: 'manifest unknown' }] });
+    if (ref === remote.config) return send(200, { model_format: 'gguf', model_family: 'llama', model_families: ['llama'], model_type: '8.0B', file_type: 'Q4_K_M', architecture: 'amd64', os: 'linux' });
+    const header = ggufHeader(baseArch);
+    res.writeHead(206, { 'content-type': 'application/octet-stream', 'content-range': `bytes 0-${header.length - 1}/${remote.size}` });
+    res.end(header);
+}
 const server = createServer(async (req, res) => {
     try {
         let raw = '';
         for await (const b of req)
             raw += b;
         const body = raw ? JSON.parse(raw) : {};
-        requests.push({ route: req.url, body });
+        requests.push({ route: req.url, body, range: req.headers.range });
+        if (req.url.startsWith('/registry/')) return registry(req, res);
         const json = value => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(value)); };
         if (offline) {
             res.writeHead(503);
             return res.end('fixture offline');
+        }
+        if (refusal && ['/api/generate', '/api/chat', '/api/pull', '/api/delete'].includes(req.url) && !(body.keep_alive === 0 && body.prompt === '')) {
+            res.writeHead(refusal.status, { 'content-type': 'application/json' });
+            return res.end(JSON.stringify({ error: refusal.error }));
         }
         if (req.url === '/api/version')
             return json({ version: '0.12.0' });
@@ -59,6 +83,8 @@ const server = createServer(async (req, res) => {
         if (req.url === '/api/pull') {
             if (body.name === 'invalid:latest')
                 return json({ error: 'model not found' });
+            if (body.name === 'truncated:1b')
+                return res.end(JSON.stringify({ status: 'pulling manifest' }) + '\n' + JSON.stringify({ status: 'downloading', completed: 4, total: 10 }) + '\n');
             const model = { ...models[0], name: body.name };
             models.push(model);
             res.setHeader('content-type', 'application/x-ndjson');
@@ -73,8 +99,11 @@ const server = createServer(async (req, res) => {
         if (req.url === '/api/generate' || req.url === '/api/chat') {
             if (body.keep_alive === 0 && body.prompt === '') {
                 resident = null;
+                promptCache.unload();
                 return json({ done: true });
             }
+            const prompt = promptCache.evaluate(body.model + ':' + (body.options?.num_ctx ?? 4096), body.prompt ?? JSON.stringify(body.messages));
+            await new Promise(r => setTimeout(r, prompt.uncached * 0.02));
             resident = { name: body.model, digest: 'sha256:fixture', size: 1024 ** 3, context_length: body.options?.num_ctx ?? 4096 };
             res.setHeader('content-type', 'application/x-ndjson');
             const chat = req.url === '/api/chat';
@@ -82,8 +111,10 @@ const server = createServer(async (req, res) => {
             if (terminalStream) await new Promise(r => setTimeout(r, 120));
             res.write(JSON.stringify(chat ? { message: { role: 'assistant', content: chatAnswer }, done: false } : { response: 'answer', done: false }) + '\n');
             await new Promise(r => setTimeout(r, slow ? 1500 : 5));
+            if (body.keep_alive === 0) { resident = null; promptCache.unload(); }
+            // 900 prompt tokens/s. A capped request runs to its cap; an uncapped one stops by itself unless the context fills.
             if (!res.destroyed)
-                res.end(JSON.stringify({ done: true, done_reason: 'length', message: { content: '' }, response: '', eval_count: body.options?.num_predict ?? 32, eval_duration: 5e8, prompt_eval_count: 100, prompt_eval_cached_count: 10, prompt_eval_duration: 1e8, total_duration: 1e9, load_duration: 0 }) + '\n');
+                res.end(JSON.stringify({ done: true, done_reason: body.options?.num_predict || cutOff ? 'length' : 'stop', message: { content: '' }, response: '', eval_count: body.options?.num_predict ?? 96, eval_duration: 5e8, prompt_eval_count: prompt.total, prompt_eval_cached_count: prompt.cached, prompt_eval_duration: Math.round(prompt.uncached / 900 * 1e9), total_duration: 1e9, load_duration: 0 }) + '\n');
             return;
         }
         res.writeHead(404);
@@ -95,7 +126,8 @@ const server = createServer(async (req, res) => {
     }
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
-const env = { ...process.env, OLLAMA_HOST: 'http://127.0.0.1:' + server.address().port, OLLAMA_MODELS: store, ANCHOR_E2E_DATA_DIR: scratch, HF_HOME: path.join(scratch, 'hf'), HF_HUB_CACHE: path.join(scratch, 'hf/hub') };
+const fixtureHost = 'http://127.0.0.1:' + server.address().port;
+const env = { ...process.env, OLLAMA_HOST: fixtureHost, ANCHOR_E2E_REGISTRY_URL: fixtureHost + '/registry', OLLAMA_MODELS: store, ANCHOR_E2E_DATA_DIR: scratch, HF_HOME: path.join(scratch, 'hf'), HF_HUB_CACHE: path.join(scratch, 'hf/hub') };
 const binary = path.join(root, 'target/cli-e2e/debug/anchor');
 const children = new Set();
 async function run(args, { json = false, input = '', code = 0, signalWhen = null, extraEnv = {}, during = null, signal = 'SIGINT' } = {}) {
@@ -142,6 +174,10 @@ try {
     assert.equal(hw.gpu_cores, 10);
     assert.equal(hw.total_cores, 10);
     assert.equal(hw.os_version, '27.0.1');
+    // Metal's recommended working set, which Ollama loads against. A headless CI runner may have no Metal device.
+    assert('gpu_memory_limit_bytes' in hw, 'the profile must carry the GPU memory limit');
+    if (process.platform === 'darwin' && process.arch === 'arm64' && !process.env.CI)
+        assert(hw.gpu_memory_limit_bytes > totalmem() / 2 && hw.gpu_memory_limit_bytes <= totalmem(), 'GPU limit: ' + hw.gpu_memory_limit_bytes);
     const profiles = JSON.parse(await readFile(path.join(root, 'crates/anchor-core/profiles/models.json'), 'utf8'));
     for (const p of profiles) {
         const small = await run(['fit', p.id, '--ctx', '4096', '--json'], { json: true });
@@ -149,6 +185,15 @@ try {
         assert(Number.isFinite(small.breakdown.total_needed_gb), p.id);
         assert(big.breakdown.kv_cache_gb >= small.breakdown.kv_cache_gb, p.id + ' KV must not shrink');
         assert(big.breakdown.compute_buffer_gb > small.breakdown.compute_buffer_gb, p.id + ' compute must grow');
+        assert(Math.abs(small.breakdown.weights_gb / p.download_gb - 1) < 1e-4, `${p.id}: ${small.breakdown.weights_gb} GiB, catalog says ${p.download_gb}`);
+        // Real registry sizes in GiB; the catalog field is GiB too, so a decimal-GB entry is off by 7%.
+        const real = { 'llama3.2:1b': 1.2304, 'qwen3:8b': 4.8665, 'command-r:35b': 17.4339 }[p.id];
+        if (real) assert(Math.abs(small.breakdown.weights_gb / real - 1) < 0.01, `${p.id}: ${small.breakdown.weights_gb} GiB, really ${real}`);
+    }
+    for (const args of [['fit', 'phi3.5:3.8b'], ['models', 'catalog']]) {
+        const shown = await run(args);
+        assert.match(shown, /\b3\.8B\b/, args.join(' '));
+        assert.doesNotMatch(shown, /\d\.\d{4,}B/, args.join(' ') + ' prints a raw float');
     }
     const installed = await run(['fit', 'fixture:1b', '--ctx', '32768', '--json'], { json: true });
     assert.equal(installed.breakdown.weights_gb, 1);
@@ -181,6 +226,52 @@ try {
     }
     await rm(fixtureManifest, { force: true });
     await rm(draftBlob, { force: true });
+    checkpoint('gpu-memory-limit');
+    const hardwareCache = path.join(scratch, 'hardware.json');
+    const cachedHardware = JSON.parse(await readFile(hardwareCache, 'utf8'));
+    arch = baseArch;
+    for (const c of JSON.parse(await readFile(path.join(root, 'tests/e2e/fixtures/fit-verdicts.json'), 'utf8'))) {
+        models[0].size = c.size_bytes;
+        await writeFile(hardwareCache, JSON.stringify({ ...cachedHardware, memory_bytes: c.memory_bytes, gpu_memory_limit_bytes: c.gpu_memory_limit_bytes }));
+        await run(['models', 'ls', '--json'], { json: true });
+        const args = ['fit', 'fixture:1b', '--ctx', String(c.context)];
+        const verdict = await run([...args, '--json'], { json: true });
+        assert.equal(verdict.tier, c.tier, c.name);
+        assert.equal(verdict.fits, c.tier === 'ok' || c.tier === 'tight', c.name + ': `fits` means all on the GPU');
+        assert.equal(/partly on (the )?CPU/i.test(await run(args)), c.tier === 'partly_cpu', c.name + ' in plain output');
+    }
+    models[0].size = 1024 ** 3;
+    await run(['models', 'ls', '--json'], { json: true });
+    // Upgrading users have a cache without the limit; it must be profiled again, not read as "unknown".
+    const { gpu_memory_limit_bytes: _limit, ...oldHardware } = cachedHardware;
+    await writeFile(hardwareCache, JSON.stringify({ ...oldHardware, chip: 'Cached before the GPU limit' }));
+    assert.equal((await run(['settings', 'hardware', '--json'], { json: true, extraEnv })).chip, 'Apple M4');
+    checkpoint('fit-from-registry');
+    let mark = requests.length;
+    const uninstalled = await run(['fit', 'remote:7b', '--ctx', '32768', '--json'], { json: true });
+    assert.equal(uninstalled.breakdown.weights_gb, remote.size / 1024 ** 3);
+    assert.equal(uninstalled.kv_source, 'metadata');
+    assert.equal(uninstalled.breakdown.kv_cache_gb, 1);
+    assert.notEqual(uninstalled.tier, 'unknown', 'the parameter count comes from the registry too');
+    await run(['fit', 'remote', '--json'], { json: true });
+    assert(requests.slice(mark).some(r => r.route === '/registry/remote/manifests/latest'), 'an untagged name means :latest');
+    assert(!requests.slice(mark).some(r => r.route === '/api/pull'), 'fit must not download the model');
+    const headerReads = requests.slice(mark).filter(r => r.route.endsWith(remote.layer));
+    assert(headerReads.length && headerReads.every(r => Number(/^bytes=0-(\d+)$/.exec(r.range)?.[1]) < 32 * 1024 ** 2), 'only the front of the weights is read');
+    models.push({ ...models[0], name: 'plain:latest' });
+    mark = requests.length;
+    assert.equal((await run(['fit', 'plain', '--json'], { json: true })).breakdown.weights_gb, 1);
+    assert(!requests.slice(mark).some(r => r.route.startsWith('/registry/')), 'an installed :latest answers for its untagged name');
+    models.pop();
+    await run(['fit', 'remote:nosuchtag'], { code: 1 });
+    let failure = commands.at(-1).stderr;
+    assert.match(failure, /remote:nosuchtag/);
+    assert.match(failure, /not found|no such|does(n't| not) exist/i);
+    assert.doesNotMatch(failure, /\bpull\b/i, 'a tag that does not exist cannot be pulled');
+    remote.down = true;
+    await run(['fit', 'remote:7b'], { code: 1 });
+    assert.doesNotMatch(commands.at(-1).stderr, /not found|no such|does(n't| not) exist/i, 'an unreachable registry proves nothing about the tag');
+    remote.down = false;
     // A corrupt or hostile header must not drive the per-layer loop: past the
     // layer ceiling the engine falls back to the labelled estimate, instantly.
     arch = { ...baseArch, block_count: 1e12 };
@@ -200,6 +291,9 @@ try {
     assert.equal(scenarios.length, 9);
     assert.equal(new Set(scenarios.map(s => s.id)).size, 9);
     assert(scenarios.every(s => s.num_ctx >= s.prompt_tokens + s.gen_tokens));
+    // The app's copy of the catalog must match the engine's.
+    const mirror = [...(await readFile(path.join(root, 'apps/desktop/src/lib/scenarios.ts'), 'utf8')).matchAll(/\{ id: "(\w+)", label: "([^"]+)", promptTokens: (\d+), genTokens: (\d+) \}/g)];
+    assert.deepEqual(mirror.map(([, id, label, prompt, gen]) => ({ id, label, prompt_tokens: +prompt, gen_tokens: +gen })), scenarios.map(({ num_ctx, ...s }) => s));
     checkpoint('chat-persistence-and-confirmation');
     await run(['chat', '-m', 'fixture:1b', 'Unicode 🌍 prompt']);
     const conversations = await run(['chat', 'ls', '--json'], { json: true });
@@ -257,11 +351,40 @@ try {
     const promptFile = path.join(scratch, 'prompt.txt'); await writeFile(promptFile, 'File prompt 🌍');
     await run(['chat', '--conversation', chatId, '--file', promptFile, '--json'], { json: true });
     await run(['chat', 'preset', chatId, 'missing'], { code: 1 });
+    mark = requests.length;
     const humanCompare = await run(['models', 'compare', 'fixture:1b', 'fixture:1b', 'Compare']);
-    assert.match(humanCompare, /256 tokens · 512.0 tok\/s.*TTFT [0-9.]+ ms/);
+    assert.match(humanCompare, /96 tokens · 192.0 tok\/s.*TTFT [0-9.]+ ms/);
+    const compared = requests.slice(mark).filter(r => r.route === '/api/generate' && r.body.prompt === 'Compare');
+    assert.equal(compared.length, 2);
+    for (const { body } of compared) {
+        assert.equal(body.options?.num_predict, undefined, 'no hidden answer cap');
+        assert.equal(body.system, undefined, 'no added system prompt');
+    }
+    for (const reason of ['stop', 'length']) {
+        cutOff = reason === 'length';
+        const events = await run(['models', 'compare', 'fixture:1b', 'fixture:1b', 'Compare', '--json'], { json: true });
+        assert.deepEqual(events.filter(e => e.kind === 'result').map(e => e.stats.done_reason), [reason, reason]);
+    }
+    cutOff = false;
     await run(['models', 'compare', 'fixture:1b', 'fixture:1b', '--file', promptFile, '--json'], { json: true });
     const failedCompare = await run(['models', 'compare', 'invalid:latest', 'fixture:1b', 'Compare', '--json'], { json: true, code: 1 });
     assert(failedCompare.some(r => r.kind === 'failed') && failedCompare.some(r => r.kind === 'result'));
+    checkpoint('ollama-error-text');
+    const memory = 'model requires more system memory (9.1 GiB) than is available (4.2 GiB)';
+    for (const [status, error, args] of [
+        [500, memory, ['chat', '-m', 'fixture:1b', 'Refused']],
+        [500, memory, ['bench', 'run', 'fixture:1b', '--scenario', 'classify']],
+        [412, 'pull model manifest: 412: this model requires a newer version of Ollama', ['models', 'pull', 'fixture:newer']],
+        [404, "model 'fixture:1b' not found", ['models', 'rm', 'fixture:1b', '--yes']],
+    ]) {
+        refusal = { status, error };
+        await run(args, { code: 1 });
+        assert(commands.at(-1).stderr.includes(error), `${args.join(' ')} must report Ollama's own words, got: ${commands.at(-1).stderr}`);
+    }
+    refusal = { status: 500, error: memory };
+    const refusedCompare = await run(['models', 'compare', 'fixture:1b', 'fixture:1b', 'Refused', '--json'], { json: true, code: 1 });
+    assert.deepEqual(refusedCompare.filter(e => e.kind === 'failed').map(e => e.message.includes(memory)), [true, true]);
+    refusal = null;
     slow = true;
     terminalStream = true;
     await run(['chat', '--conversation', chatId, 'Stop this'], { signalWhen: 'Fixture answer', code: 130, during: async () => {
@@ -275,19 +398,48 @@ try {
     await run(['chat', '-m', 'fixture:1b', 'After crash', '--json'], { json: true });
     await run(['models', 'compare', 'fixture:1b', 'fixture:1b', 'Stop comparison', '--json'], { signalWhen: 'loading', code: 130, json: true });
     const sql = statement => execFileSync('sqlite3', [path.join(scratch, 'registry.db'), statement]);
+    const copyLatestRun = fields => {
+        const columns = String(sql("SELECT name FROM pragma_table_info('bench_runs')")).trim().split('\n');
+        sql(`INSERT INTO bench_runs (${columns.join(',')}) SELECT ${columns.map(column => fields[column] ?? column).join(',')} FROM bench_runs ORDER BY updated_at DESC LIMIT 1`);
+    };
     sql("CREATE TRIGGER reject_assistant BEFORE INSERT ON messages WHEN NEW.role='assistant' BEGIN SELECT RAISE(ABORT, 'fixture persistence failure'); END;");
     await run(['chat', '-m', 'fixture:1b', 'Save failure', '--json'], { code: 1 });
     sql('DROP TRIGGER reject_assistant;');
     await run(['settings', 'presets', 'rm', 'cli-preset', '--yes', '--json'], { json: true });
     slow = false;
     checkpoint('benchmark-export-replay-and-interruption');
+    mark = requests.length;
     const runs = await run(['bench', 'run', 'fixture:1b', '--repeats', 'fast', '--json'], { json: true });
     assert.equal(runs.length, 9);
-    assert(runs.every(r => r.decode_tps_median !== null && r.ttft_ms_median !== null), 'GGUF decode is available without a version-specific runner observation');
+    assert(runs.every(r => (r.decode_tps_median !== null || r.prompt_id === 'classify') && r.ttft_ms_median !== null), 'GGUF decode is available without a version-specific runner observation');
+    // Repeated sentences (and a cut-off last copy) are padding; the lines that remain have to be a task on their own.
+    const sentences = text => text.split(/(?<=[.?!])\s+/);
+    const taskLines = prompt => {
+        const parts = prompt.split(/\n+/).flatMap(sentences).filter(Boolean);
+        const padding = parts.filter((part, i) => parts.indexOf(part) !== i);
+        return prompt.split(/\n+/)
+            .map(line => sentences(line).filter(part => !padding.some(repeated => repeated.startsWith(part))).join(' '))
+            .map(line => padding.reduce((text, repeated) => text.replaceAll(repeated, ''), line).trim()).filter(Boolean);
+    };
+    const pointsUp = sentence => /\babove\b(?! (?:\d|zero\b|the\b|an?\b))/i.test(sentence) && !/\b(ignore|disregard|unrelated|irrelevant|background|padding|filler)\b/i.test(sentence);
+    for (const id of ['balanced', 'codegen']) {
+        const shape = scenarios.find(s => s.id === id);
+        const { prompt } = requests.slice(mark).findLast(r => r.body.options?.num_predict === shape.gen_tokens && r.body.options.num_ctx === shape.num_ctx).body;
+        const lines = taskLines(prompt), task = lines.join(' ');
+        const reference = lines.findIndex(line => sentences(line).some(pointsUp));
+        assert(reference === -1 || lines.slice(0, reference).join(' ').length > 80, `${id} points at repeated filler as its task: ${task}`);
+        assert(!/\bquestion\b/i.test(task) || task.includes('?'), `${id} never asks its question: ${task}`);
+        assert(prompt.length / 4 > shape.prompt_tokens * 0.7 && prompt.length / 4 < shape.prompt_tokens * 1.15 + 40, `${id} is ${prompt.length} characters for ${shape.prompt_tokens} tokens`);
+    }
     const one = await run(['bench', 'run', 'fixture:1b', '--scenario', 'classify', '--repeats', 'fast', '--json'], { json: true });
     assert.equal(one.length, 1); assert.equal(one[0].prompt_id, 'classify');
-    // Fixture reports eval_count = num_predict (32 for classify) over 0.5 s; the first token is excluded.
-    assert.equal(one[0].decode_tps_median, (32 - 1) / 0.5);
+    // classify is capped at 32 tokens: too few for a decode rate, so it measures TTFT only.
+    assert.equal(one[0].decode_tps_median, null);
+    assert(one[0].ttft_ms_median > 0);
+    const shortRun = await run(['bench', 'run', 'fixture:1b', '--scenario', 'classify', '--repeats', 'fast']);
+    assert.match(shortRun + commands.at(-1).stderr, /\b64\b[^\n]*\btokens?\b/, 'say why there is no decode rate');
+    // The first token is excluded: 256 tokens over the fixture's 0.5 s.
+    assert.equal(runs.find(r => r.prompt_id === 'summarize').decode_tps_median, (256 - 1) / 0.5);
     await run(['bench', 'samples', one[0].id, '--json'], { json: true });
     const sessions = await run(['bench', 'sessions', '--json'], { json: true });
     const session = sessions.find(s => s.outcome === 'completed' && s.planned_attempts === 21);
@@ -298,7 +450,10 @@ try {
     assert(session);
     const evidence = await run(['bench', 'export', session.id, '--include-content'], { json: true });
     assert.equal(evidence.attempts.length, 21);
-    assert.equal(evidence.session.formula_version, 2);
+    assert.equal(evidence.session.formula_version, 3);
+    assert(evidence.session.config.prompt_version > 1, 'changed prompt text needs a new prompt version');
+    const measured = evidence.attempts.map((a, i) => [evidence.session.config.attempts[a.plan_index], evidence.derived.attempts[i]]).filter(([plan]) => !plan.is_warmup);
+    assert.deepEqual(measured.filter(([, m]) => m.counters.prompt_eval_cached_count > 16).map(([plan]) => plan.scenario_id), [], 'measured prompts must not come from the prompt cache');
     const file = path.join(scratch, 'evidence.json');
     await writeFile(file, JSON.stringify(evidence));
     const replay = await run(['bench', 'replay', file], { json: true });
@@ -310,8 +465,14 @@ try {
     evidence.session.formula_version = 999;
     await writeFile(file, JSON.stringify(evidence));
     await run(['bench', 'replay', file], { code: 1 });
-    await run(['bench', 'ls', '--json'], { json: true });
-    await run(['bench', 'top', '--json'], { json: true });
+    // A faster, newer row from the previous method: history only.
+    copyLatestRun({ id: "'suite-5-fixture|v5'", suite_version: '5', prompt_id: "'balanced'", decode_tps_median: '99999', updated_at: 'updated_at + 1' });
+    assert((await run(['bench', 'ls', '--json'], { json: true })).some(r => r.id === 'suite-5-fixture|v5'));
+    for (const scope of [[], ['--scenario', 'balanced'], ['--model', 'fixture:1b']]) {
+        const top = await run(['bench', 'top', ...scope, '--json'], { json: true });
+        assert(top.length > 0 && top.every(r => r.suite_version > 5), 'the previous method must not rank: ' + scope);
+    }
+    sql("DELETE FROM bench_runs WHERE id='suite-5-fixture|v5'");
     slow = true;
     await run(['bench', 'run', 'fixture:1b'], { signalWhen: 'warming up', code: 130 });
     slow = false;
@@ -320,6 +481,8 @@ try {
     await run(['models', 'pull', 'fixture:extra', '--json'], { json: true });
     assert(models.some(m => m.name === 'fixture:extra'));
     await run(['models', 'pull', 'invalid:latest'], { code: 1 });
+    await run(['models', 'pull', 'truncated:1b'], { code: 1 });
+    assert.notEqual(commands.at(-1).stderr.trim(), '', 'say that the download did not finish');
     await run(['models', 'rm', 'fixture:extra'], { input: 'no\n' });
     assert(models.some(m => m.name === 'fixture:extra'));
     await run(['models', 'rm', 'fixture:extra', '--yes', '--json'], { json: true });
@@ -339,6 +502,26 @@ try {
     assert.equal(status.reachable, false);
     assert(!requests.slice(count).some(r => r.route === '/api/generate'), 'read-only status must not generate');
     offline = false;
+    checkpoint('ollama-host-defaults');
+    // Every request goes to a proxy (this fixture), so none can reach a real server on 11434.
+    const proxied = { http_proxy: fixtureHost, https_proxy: fixtureHost, HTTP_PROXY: fixtureHost, HTTPS_PROXY: fixtureHost, NO_PROXY: '', no_proxy: '' };
+    // Ollama's own rules (envconfig.Host): 11434 only without a scheme; http and https keep 80 and 443.
+    for (const [value, scheme, port] of [
+        ['anchor-e2e.invalid', 'http', '11434'], ['anchor-e2e.invalid:4321', 'http', '4321'], ['anchor-e2e.invalid:66000', 'http', '11434'],
+        ['http://anchor-e2e.invalid', 'http', '80'], ['http://anchor-e2e.invalid:4321', 'http', '4321'], ['https://anchor-e2e.invalid', 'https', '443'],
+    ]) {
+        mark = requests.length;
+        const { host } = await run(['settings', 'server', '--json'], { json: true, extraEnv: { ...proxied, OLLAMA_HOST: value } });
+        const seen = requests.slice(mark).map(r => r.route).filter(route => route.startsWith('http://'));
+        for (const address of [host, ...seen]) {
+            assert(URL.canParse(address), value + ' became ' + address);
+            const url = new URL(address);
+            assert.equal(url.hostname, 'anchor-e2e.invalid');
+            assert.equal(url.protocol, scheme + ':', value);
+            assert.equal(url.port || { 'http:': '80', 'https:': '443' }[url.protocol], port, value);
+        }
+        if (scheme === 'http') assert(seen.length, 'the request itself must be observed for ' + value);
+    }
     checkpoint('storage-confirmation-and-reclamation');
     await mkdir(path.join(store, 'blobs'), { recursive: true });
     await mkdir(path.join(store, 'manifests'), { recursive: true });
@@ -364,6 +547,18 @@ try {
     checkpoint('terminal-picker');
     for (let i = 0; i < 80; i++) models.push({ ...models[0], name: 'picker:' + String(i).padStart(3, '0') });
     for (let i = 0; i < 100; i++) sql(`INSERT INTO library_models VALUES ('library-${String(i).padStart(3, '0')}', 'fixture library', '[]', '["1b"]', 1, 1, 'today', ${Date.now()});`);
+    // What `| head -2` does, made deterministic: the reader is gone before the first line.
+    for (const args of [['models', 'browse'], ['models', 'catalog', '--json'], ['fit', 'fixture:1b']]) {
+        const child = spawn(binary, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+        children.add(child);
+        child.stdout.destroy();
+        let stderr = '';
+        child.stderr.on('data', b => { stderr += b; });
+        const [code] = await once(child, 'close');
+        children.delete(child);
+        assert.equal(stderr, '', args.join(' ') + ' must stop quietly when its reader closes');
+        assert.notEqual(code, 101);
+    }
     const picker = terminal();
     await picker.waitScreen('Type / for commands');
     assert.match(picker.screen, /\[Ollama\]\s+MLX\s+\/runtime/);
@@ -472,11 +667,7 @@ try {
     await focus.capture('terminal-focus-transitions');
     focus.send('/quit\r');
     await focus.finish();
-    const benchColumns = String(sql("SELECT name FROM pragma_table_info('bench_runs')")).trim().split('\n');
-    const legacyFields = { id: "'legacy-fixture|v4'", suite_version: '4', prompt_id: "'short'", updated_at: '1', prefill_tps_median: 'NULL', ttft_ms_median: 'NULL' };
-    sql(`INSERT INTO bench_runs (${benchColumns.join(',')})
-        SELECT ${benchColumns.map(column => legacyFields[column] ?? column).join(',')}
-        FROM bench_runs ORDER BY updated_at DESC LIMIT 1`);
+    copyLatestRun({ id: "'legacy-fixture|v4'", suite_version: '4', prompt_id: "'short'", updated_at: '1', prefill_tps_median: 'NULL', ttft_ms_median: 'NULL' });
     await terminalWorkflows({ terminal, scratch, run, requests, models, checkpoint, setStream: value => { slow = value; terminalStream = value; } });
     await terminalEdges({ terminal, scratch, run, requests, models, checkpoint,
         setStream: value => { slow = value; terminalStream = value; }, setOffline: value => { offline = value; }, setAnswer: value => { chatAnswer = value; } });

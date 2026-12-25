@@ -9,6 +9,7 @@ import {tmpdir} from 'node:os';
 import {spawn,execFileSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {prefixCache} from '../../../tests/e2e/prefix-cache.mjs';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../..');
 const scratch=await mkdtemp(path.join(tmpdir(),'anchor-native-e2e-'));
 const freshMlx=process.env.ANCHOR_MLX_DOWNLOAD_E2E==='1';
@@ -22,6 +23,9 @@ const cloudAlias='remote-alias:latest';
 const remoteFields={remote_model:'gemma4:cloud',remote_host:'https://ollama.com'};
 const requests=[];
 let slow=false,offline=false,resident=null;
+// Loaded by some other client of the same server; Anchor must leave it alone.
+let othersModel=null;
+const promptCache=prefixCache();
 const server=createServer(async(req,res)=>{
   let raw='';for await(const part of req)raw+=part;
   const body=raw?JSON.parse(raw):{};
@@ -30,7 +34,7 @@ const server=createServer(async(req,res)=>{
   if(offline){res.writeHead(503);return res.end('offline fixture');}
   if(req.url==='/api/version')return json({version:'0.12.0'});
   if(req.url==='/api/tags')return json({models:[...models,{...models[0],name:cloudAlias,...remoteFields}]});
-  if(req.url==='/api/ps')return json({models:resident?[resident]:[]});
+  if(req.url==='/api/ps')return json({models:[resident,othersModel].filter(Boolean)});
   if(req.url==='/api/show')return json({...(body.name===cloudAlias?remoteFields:{}),details:{family:'llama',parameter_size:'1.2B',quantization_level:'Q8_0'},model_info:{'llama.context_length':131072,'llama.block_count':16,'llama.attention.head_count':32,'llama.attention.head_count_kv':8,'llama.embedding_length':2048,'general.architecture':'llama'}});
   if(req.url==='/api/pull'){
     res.setHeader('content-type','application/x-ndjson');res.write(JSON.stringify({status:'downloading',total:100,completed:10})+'\n');
@@ -41,13 +45,16 @@ const server=createServer(async(req,res)=>{
   if(req.url==='/api/generate'||req.url==='/api/chat'){
     res.setHeader('content-type','application/x-ndjson');
     const chat=req.url==='/api/chat';
-    if(!chat && body.keep_alive===0 && body.prompt===''){resident=null;return json({done:true});}
+    if(!chat && body.keep_alive===0 && body.prompt===''){if(othersModel?.name===body.model)othersModel=null;else resident=null;promptCache.unload();return json({done:true});}
     resident={name:body.model,digest:models.find(m=>m.name===body.model)?.digest,size:2*1024**3,context_length:body.options?.num_ctx??4096};
+    const prompt=promptCache.evaluate(body.model+':'+(body.options?.num_ctx??4096),body.prompt??JSON.stringify(body.messages));
     const text='Native fixture answer for '+body.model;
+    await new Promise(r=>setTimeout(r,prompt.uncached*0.02));
     res.write(JSON.stringify(chat?{message:{role:'assistant',content:text},done:false}:{response:text,done:false})+'\n');
     // Delayed completion is necessary to exercise actual cancellation/navigation.
     await new Promise(r=>setTimeout(r,slow?1500:35));
-    if(!res.destroyed)res.end(JSON.stringify({done:true,message:{content:''},response:'',total_duration:1e9,load_duration:1e7,prompt_eval_count:100,prompt_eval_cached_count:90,prompt_eval_duration:1e8,eval_count:body.options?.num_predict??32,eval_duration:5e8})+'\n');
+    if(!res.destroyed)res.end(JSON.stringify({done:true,done_reason:body.options?.num_predict?'length':'stop',message:{content:''},response:'',total_duration:1e9,load_duration:1e7,prompt_eval_count:prompt.total,prompt_eval_cached_count:prompt.cached,prompt_eval_duration:Math.round(prompt.uncached/900*1e9),eval_count:body.options?.num_predict??96,eval_duration:5e8})+'\n');
+    if(body.keep_alive===0){resident=null;promptCache.unload();}
     return;
   }
   res.writeHead(404);res.end(JSON.stringify({error:'unsupported fixture route '+req.url}));
@@ -56,8 +63,8 @@ await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const port=server.address().port;
 const binary=process.env.ANCHOR_E2E_BINARY??path.join(root,'target/debug/anchor-desktop');
 let log='',step='startup';
-const launch=()=>{
-  const app=spawn(binary,[],{cwd:root,env:{...process.env,...(freshMlx?{HF_HOME:path.dirname(hubCache),HF_HUB_CACHE:hubCache,HF_XET_CACHE:path.join(scratch,'xet')}:{}),OLLAMA_HOST:'http://127.0.0.1:'+port,OLLAMA_MODELS:path.join(scratch,'models'),ANCHOR_E2E_DATA_DIR:scratch,TAURI_WEBDRIVER_PORT:'4445'},stdio:['ignore','pipe','pipe']});
+const launch=(extraEnv={})=>{
+  const app=spawn(binary,[],{cwd:root,env:{...process.env,...(freshMlx?{HF_HOME:path.dirname(hubCache),HF_HUB_CACHE:hubCache,HF_XET_CACHE:path.join(scratch,'xet')}:{}),OLLAMA_HOST:'http://127.0.0.1:'+port,OLLAMA_MODELS:path.join(scratch,'models'),ANCHOR_E2E_DATA_DIR:scratch,TAURI_WEBDRIVER_PORT:'4445',...extraEnv},stdio:['ignore','pipe','pipe']});
   app.stdout.on('data',d=>log+=d);app.stderr.on('data',d=>log+=d);app.on('error',e=>log+=e.message);return app;
 };
 let child=launch();
@@ -68,6 +75,20 @@ async function stopApp(app) {
   const force=setTimeout(()=>app.kill('SIGKILL'),1500);
   try { await exited; } finally { clearTimeout(force); }
 }
+// Asks this one process to quit the way the Dock does; a signal would skip the app's exit handler.
+async function quitApp(app) {
+  const exited=new Promise(resolve=>app.once('exit',resolve));
+  const asked=execFileSync('/usr/bin/osascript',['-l','JavaScript','-e',`ObjC.import('AppKit');$.NSRunningApplication.runningApplicationWithProcessIdentifier(${app.pid}).terminate`],{encoding:'utf8'}).trim();
+  assert.equal(asked,'true','macOS accepted the quit request');
+  await Promise.race([exited,new Promise((_,reject)=>setTimeout(()=>reject(new Error('Anchor did not quit within 15 s')),15000))]);
+}
+const openSession=async()=>{
+  await wait(()=>request('GET','/status'),'native WebDriver startup',45000);
+  session=(await request('POST','/session',{capabilities:{alwaysMatch:{browserName:'tauri'}}})).sessionId;
+  await wait(()=>execute('return !!document.querySelector("nav[aria-label=Tools]");'),'app UI');
+};
+const freePort=async()=>{const probe=createServer();await new Promise(r=>probe.listen(0,'127.0.0.1',r));const {port}=probe.address();await new Promise(r=>probe.close(r));return port;};
+const alive=pid=>{try{process.kill(pid,0);return true;}catch{return false;}};
 const checkpoint=name=>{step=name;console.log('STEP native.'+name);};
 const base='http://127.0.0.1:4445';let session;
 const request=async(method,route,body)=>{
@@ -87,8 +108,8 @@ const attrClick=async(label)=>wait(()=>execute(`const el=Array.from(document.que
 const fill=async(label,value)=>wait(()=>execute(`const el=document.querySelector('[aria-label='+${JSON.stringify(JSON.stringify(label))}+']');if(!el)return false;Object.getOwnPropertyDescriptor(el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype,'value').set.call(el,${JSON.stringify(value)});el.dispatchEvent(new Event('input',{bubbles:true}));return true;`),'fill '+label);
 const nav=async(text)=>{await click(text,'nav[aria-label="Tools"] button');};
 const cliCommands=[];
-const cli=async(args,code=0,during=null)=>{
-  const command=spawn(path.join(root,'target/cli-e2e/debug/anchor'),args,{cwd:root,env:{...process.env,OLLAMA_HOST:'http://127.0.0.1:'+port,OLLAMA_MODELS:path.join(scratch,'models'),ANCHOR_E2E_DATA_DIR:scratch},stdio:['ignore','pipe','pipe']});
+const cli=async(args,code=0,during=null,extraEnv={})=>{
+  const command=spawn(path.join(root,'target/cli-e2e/debug/anchor'),args,{cwd:root,env:{...process.env,OLLAMA_HOST:'http://127.0.0.1:'+port,OLLAMA_MODELS:path.join(scratch,'models'),ANCHOR_E2E_DATA_DIR:scratch,...extraEnv},stdio:['ignore','pipe','pipe']});
   let out='',err='',concurrent=null;command.stdout.on('data',b=>out+=b);command.stderr.on('data',b=>{err+=b;if(during&&!concurrent&&err.includes('Runtime ')){concurrent=during();concurrent.catch(()=>command.kill('SIGTERM'));}});
   const timer=setTimeout(()=>command.kill('SIGKILL'),30000);
   const result=await new Promise((resolve,reject)=>{command.once('error',reject);command.once('close',resolve);}).finally(()=>clearTimeout(timer));
@@ -96,7 +117,7 @@ const cli=async(args,code=0,during=null)=>{
   if(during){assert(concurrent,'CLI must acquire the work lock');await concurrent;}
   assert.equal(result,code,args.join(' ')+'\n'+err);return out?JSON.parse(out):null;
 };
-let success=false;
+let success=false,managed=null;
 try{
   checkpoint('startup-permissions-and-catalog');
   await wait(()=>request('GET','/status'),'native WebDriver startup',45000);
@@ -144,11 +165,20 @@ try{
   await attrClick('Model A model');await click(catalog[0].name,'[role="option"]');
   await attrClick('Model B model');await click(catalog[1].name,'[role="option"]');
   await execute("const e=document.querySelector('#comparison-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'Native comparison');e.dispatchEvent(new Event('input',{bubbles:true}));return true;");
+  await wait(()=>execute("const s=Array.from(document.querySelectorAll('select[aria-label=\"Fit context\"]')).find(e=>e.getClientRects().length);if(!s)return false;s.value='16384';s.dispatchEvent(new Event('change',{bubbles:true}));return true;"),'Compare offers the context to run at');
+  const beforeCompare=requests.length;
   slow=true;await click('Run comparison');await nav('Benchmark');
   await click('Stop comparison');await nav('Compare');
   await wait(async()=> /cancel|stopped/i.test(await visibleText()),'actual Rust comparison cancellation');
   slow=false;await click('Run comparison');
   await wait(async()=>{const t=await visibleText();return catalog.every(p=>t.includes('Native fixture answer for '+p.id));},'actual two-model comparison');
+  const compared=requests.slice(beforeCompare).filter(r=>r.url==='/api/generate'&&r.body.prompt==='Native comparison').map(r=>r.body);
+  assert(compared.length>=3,'the stopped and the completed comparison both reached Ollama');
+  for(const body of compared){
+    assert.equal(body.options?.num_ctx,16384,'Compare runs at the selected context');
+    assert.equal(body.options.num_predict,undefined,'Compare has no hidden answer cap');
+    assert.equal(body.system,undefined,'Compare adds no system prompt');
+  }
   await attrClick('Installed');await attrClick('Inspect '+catalog[1].name);await click('Benchmark','[aria-label="Model inspector"] button');
   checkpoint('benchmark-stop-complete-and-sqlite');
   await wait(()=>execute(`return document.querySelector('[aria-label=\"Benchmark model\"]')?.textContent.includes(${JSON.stringify(catalog[1].name)})`),'benchmark model handoff');
@@ -358,9 +388,65 @@ try{
     await writeFile(path.join(process.env.ANCHOR_E2E_ARTIFACT_DIR,freshMlx?'mlx-native.json':'native.json'),JSON.stringify({step,cliCommands,sessions:restored,download:freshMlx?downloadEvidence:undefined},null,2));
   }
   // SQLite queries above verify persisted data beyond the component state.
+  checkpoint('quit-unloads-only-own-models');
+  othersModel={name:'someone-else:7b',digest:'sha256:other',size:4*1024**3,context_length:4096};
+  const {value:lastChat}=await invoke('create_conversation',{model:catalog[0].id});
+  await invoke('run_chat',{conversationId:lastChat.id,model:catalog[0].id,content:'Load this model',onEvent});
+  assert.equal(resident?.name,catalog[0].id);
+  const beforeQuit=requests.length;
+  session=null;await quitApp(child);
+  const unloaded=requests.slice(beforeQuit).filter(r=>r.url==='/api/generate'&&r.body.keep_alive===0&&r.body.prompt==='').map(r=>r.body.model);
+  assert.deepEqual(unloaded,[catalog[0].id],'quitting unloads what Anchor loaded and nothing else');
+  assert.equal(othersModel?.name,'someone-else:7b');
+
+  // Anchor starts and owns its server here: a stand-in `ollama` on its own port and data directory.
+  const managedDir=path.join(scratch,'managed'),pidFile=path.join(managedDir,'fake-ollama.pid'),fakeBinary=path.join(managedDir,'ollama');
+  await mkdir(managedDir);
+  await writeFile(fakeBinary,`#!/bin/sh\nexec "${process.execPath}" "${path.join(root,'tests/e2e/fake-ollama.mjs')}" "$@"\n`,{mode:0o755});
+  managed={dir:managedDir};
+  const startManaged=async()=>{
+    const env={OLLAMA_HOST:'http://127.0.0.1:'+await freePort(),ANCHOR_E2E_DATA_DIR:managedDir,ANCHOR_E2E_OLLAMA_BIN:fakeBinary,ANCHOR_E2E_FAKE_OLLAMA_PID:pidFile};
+    await rm(pidFile,{force:true});
+    child=launch(env);await openSession();
+    const pid=Number(await wait(()=>readFile(pidFile,'utf8'),'Anchor starts the stand-in Ollama (ANCHOR_E2E_OLLAMA_BIN)'));
+    await wait(async()=>(await invoke('get_server_status')).value?.managed,'Anchor owns the server');
+    return {env,pid};
+  };
+  const inBackground=(command,args)=>execute(`window.__background=window.__TAURI_INTERNALS__.invoke(${JSON.stringify(command)},${JSON.stringify(args)}).catch(String);return true;`);
+  const generating=async(env)=>wait(async()=>(await (await fetch(env.OLLAMA_HOST+'/api/ps')).json()).models.length,'generation is under way');
+  for(const [name,work] of [
+    ['idle',null],
+    ['its own chat',async()=>{const {value}=await invoke('create_conversation',{model:'managed:1b'});await inBackground('run_chat',{conversationId:value.id,model:'managed:1b',content:'stream 600',onEvent});}],
+    ['its own benchmark',()=>inBackground('run_benchmark',{model:'managed:1b',repeats:'fast',scenario:'balanced',onEvent})],
+  ]){
+    checkpoint('quit-stops-managed-server-during-'+name.replaceAll(' ','-'));
+    const {env,pid}=await startManaged();
+    if(work){await work();await generating(env);}
+    session=null;await quitApp(child);
+    await wait(()=>!alive(pid),'quitting during '+name+' stops the server Anchor started',5000);
+  }
+  checkpoint('quit-leaves-a-server-the-cli-is-using');
+  {
+    const {env,pid}=await startManaged();
+    const answer=cli(['chat','-m','managed:1b','stream 60','--json'],0,null,env);
+    answer.catch(()=>{});
+    await generating(env);
+    session=null;await quitApp(child);
+    assert(alive(pid),'the CLI is still generating on this server');
+    assert.equal((await answer).result.response.trim().split(/\s+/).length,60,'the CLI gets its whole answer');
+    if(alive(pid))process.kill(pid);
+  }
+
+  checkpoint('ollama-missing-keeps-the-library');
+  offline=true;
+  child=launch({OLLAMA_HOST:'http://127.0.0.1:'+await freePort(),ANCHOR_E2E_OLLAMA_BIN:path.join(managedDir,'not-installed')});await openSession();
+  assert((await invoke('list_models')).value?.some(m=>m.id===catalog[0].id),'the last synced models are still listed');
+  assert.equal((await invoke('get_server_status')).value.installed,false);
+  await wait(()=>execute(`return Array.from(document.querySelectorAll('a[href^="https://ollama.com"]')).some(e=>/install ollama/i.test(e.textContent)&&e.getClientRects().length)`),'a link to install Ollama');
+  await wait(()=>execute(`return !!document.querySelector('[aria-label='+${JSON.stringify(JSON.stringify('Inspect '+catalog[0].name))}+']')`),'saved models stay visible');
   await request('DELETE','/session/'+session);session=null;
   await stopApp(child);
-  success=true;console.log('Native E2E passed: UI → IPC → Rust → HTTP; filesystem permission denial, chat/context, navigation, comparison cancellation/completion, benchmark cancellation/full suite, calibration cancellation/report, SQLite persistence.');
+  success=true;console.log('Native E2E passed: UI → IPC → Rust → HTTP; filesystem permission denial, chat/context, navigation, comparison cancellation/completion, benchmark cancellation/full suite, calibration cancellation/report, SQLite persistence, quitting with and without an owned server, missing Ollama.');
 }catch(error){
   const state=JSON.stringify({step,error:error.stack,requests,download:freshMlx?downloadEvidence:undefined,page:session?await execute('return {url:location.href,text:document.body.innerText,disclosures:Array.from(document.querySelectorAll("details")).map(e=>({summary:e.querySelector("summary")?.textContent,open:e.open}))}').catch(String):null},null,2);
   await writeFile(path.join(scratch,'state.json'),state);await writeFile(path.join(scratch,'native.log'),log);
@@ -374,6 +460,13 @@ try{
 finally{
   if(session)await request('DELETE','/session/'+session).catch(()=>{});
   await stopApp(child);
+  // Only a server this run made Anchor start: its pid is in this run's own data directories.
+  for(const file of managed?[path.join(managed.dir,'fake-ollama.pid'),path.join(managed.dir,'ollama.pid'),path.join(scratch,'ollama.pid')]:[]){
+    const pid=Number(await readFile(file,'utf8').catch(()=>0));if(!pid||!alive(pid))continue;
+    // A finished server's pid may since belong to something else.
+    const command=execFileSync('/bin/ps',['-p',String(pid),'-o','command='],{encoding:'utf8'}).trim();
+    if(/fake-ollama\.mjs|ollama serve$/.test(command))process.kill(pid);
+  }
   server.closeAllConnections();await new Promise(r=>server.close(r));
   if(success)await rm(scratch,{recursive:true,force:true});
 }

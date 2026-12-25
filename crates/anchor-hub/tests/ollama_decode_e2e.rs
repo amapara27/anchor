@@ -25,17 +25,17 @@ async fn post_first_decode_uses_the_observed_backend_and_retains_raw_counters() 
             &hw,
             "decode-e2e",
             RepeatsMode::Thorough,
-            Some("classify"),
+            Some("summarize"), // classify is too short for a decode rate
             &cancel,
             |_| {},
         )
         .await
         .unwrap();
     assert_eq!(runs.len(), 1);
-    assert_eq!(runs[0].suite_version, 5);
+    assert_eq!(runs[0].suite_version, anchor_hub::SUITE_VERSION);
     let e = registry.bench_evidence(&runs[0].id).unwrap();
     assert_eq!(e.session.outcome, Outcome::Completed);
-    assert_eq!(e.session.formula_version, 2);
+    assert_eq!(e.session.formula_version, 3);
     assert_eq!(e.session.config.decode_convention, Some(DecodeConvention::FirstTokenUntimed), "GGUF model");
     // The matching runner observation is only collected on the 0.34.4 build it was recorded against.
     let pinned = e.session.config.runtime_version.as_deref() == Some("0.34.4");
@@ -61,7 +61,7 @@ async fn post_first_decode_uses_the_observed_backend_and_retains_raw_counters() 
         step_ns = step_ns.min(ns as f64 / (n - 1) as f64);
         assert_eq!(
             metric.decode_tps.value,
-            Some((n - 1) as f64 / (ns as f64 / 1e9))
+            (n >= 64).then(|| (n - 1) as f64 / (ns as f64 / 1e9))
         );
         assert_eq!(
             previous.decode_tps.value,

@@ -1,6 +1,10 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 const fitCases = JSON.parse(fs.readFileSync(new URL('../../../tests/e2e/fixtures/fit.json', import.meta.url), 'utf8'));
+const fitVerdicts = JSON.parse(fs.readFileSync(new URL('../../../tests/e2e/fixtures/fit-verdicts.json', import.meta.url), 'utf8'));
 const fullCatalog = JSON.parse(fs.readFileSync(new URL('../../../crates/anchor-core/profiles/models.json', import.meta.url), 'utf8'));
 const catalog = fullCatalog.slice(0, 3);
 const mlxCatalog = JSON.parse(fs.readFileSync(new URL('../../../workers/mlx/models.json', import.meta.url), 'utf8'));
@@ -10,7 +14,7 @@ test.afterEach(({page}) => { expect(pageErrors.get(page) ?? [], 'uncaught render
 
 // Browser-side Tauri transport double: the real React app and real Channel reducer
 // run unchanged. Backend HTTP/SQLite behavior is checked by cargo tests separately.
-async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: boolean; updateNeedsMacos?: boolean; updateCheckFails?: boolean; fitCase?: any; empty?: boolean; emptyMlx?: boolean; fullCatalog?: boolean; noDecode?: boolean; offline?: boolean; failDownload?: boolean; measurements?: boolean; variants?: boolean; failCalibration?: boolean; failNative?: boolean} = {}) {
+async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: boolean; updateNeedsMacos?: boolean; updateCheckFails?: boolean; fitCase?: any; empty?: boolean; emptyMlx?: boolean; fullCatalog?: boolean; noDecode?: boolean; offline?: boolean; failDownload?: boolean; measurements?: boolean; variants?: boolean; failCalibration?: boolean; failNative?: boolean; hardware?: any; installed?: any[]; stats?: any; measured?: number; residentBytes?: number; missing?: 'cached'|'empty'} = {}) {
   await page.addInitScript(({catalog, mlxCatalog, options}) => {
     const w = window as any;
     let sequence = 0;
@@ -27,19 +31,24 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
       id:p.id,name:p.name,family:p.family,size_bytes:options.measurements ? (i===0 ? 16e9 : 4.9e9) : (i+1)*1024**3,status:'installed',parameter_size:options.measurements?'8B':'1.2B',
       quantization:options.measurements?'F16':'Q8_0',context_tokens:131072,modified_at:new Date().toISOString(),publisher:p.publisher,arch:options.fitCase ? options.fitCase.arch : options.measurements?{architecture:"llama",block_count:16,head_count_kv:8,key_length:64,value_length:64}:null,
     }));
-    const hardware = {chip:'Apple M4',arch:'aarch64',memory_bytes:16*1024**3,total_cores:10,performance_cores:4,
-      efficiency_cores:6,gpu_cores:10,os_version:'26.0',apple_silicon:true,model_name:'Mac'};
-    const stats = options.measurements ? {eval_count:42,eval_duration_ns:2e9,prompt_eval_count:100,prompt_eval_cached_count:90,prompt_eval_duration_ns:1e7,ttft_ms:80,total_duration_ns:3e9,load_duration_ns:2e9} : {eval_count:32,eval_duration_ns:1e9,prompt_eval_count:20,prompt_eval_duration_ns:1e8,total_duration_ns:2e9,load_duration_ns:0};
+    // Each entry changes the installed model at its index; extra entries are further installed models.
+    (options.installed ?? []).forEach((change: any, i: number) => { models[i] = {...(models[i] ?? {...models[0],arch:null}),...change}; });
+    const hardware = {chip:'Apple M4',arch:'aarch64',memory_bytes:16*1024**3,gpu_memory_limit_bytes:12713115648,total_cores:10,performance_cores:4,
+      efficiency_cores:6,gpu_cores:10,os_version:'26.0',apple_silicon:true,model_name:'Mac',...options.hardware};
+    const stats: any = {done_reason:'stop',...(options.measurements ? {eval_count:42,eval_duration_ns:2e9,prompt_eval_count:100,prompt_eval_cached_count:90,prompt_eval_duration_ns:1e7,ttft_ms:80,total_duration_ns:3e9,load_duration_ns:2e9} : {eval_count:32,eval_duration_ns:1e9,prompt_eval_count:20,prompt_eval_duration_ns:1e8,total_duration_ns:2e9,load_duration_ns:0}),...options.stats};
     const savedMlx: string[] = JSON.parse(localStorage.getItem('anchor.mlx-models')??'[]');
     const restoredMlx = mlxCatalog.filter((m:any)=>savedMlx.includes('/local/'+m.id.replaceAll('/','--'))).map((m:any)=>({name:m.id,path:'/local/'+m.id.replaceAll('/','--')}));
     const state = w.__e2e = {updateFail:true,models:options.empty?[]:models,calls:[] as any[],conversations:[] as any[],messages:{} as any,
-      runs:[] as any[],sessions:[] as any[],calibrations:[] as any[],nativeRuns:[] as any[],mlxRows:[] as any[],mlxModels:options.emptyMlx?restoredMlx:[{name:'MLX Llama checkpoint',path:'/local/mlx-llama'}],mlxDownloadStop:false,mlxDownloadFail:false,version:'0.12',chatStop:false,compareStop:false,benchStop:false,benchFail:false,offline:options.offline??false,presets:[{id:'default',name:'Default',system:null,num_ctx:null,temperature:null,top_p:null,model:null,created_ms:0}]};
+      runs:[] as any[],sessions:[] as any[],calibrations:[] as any[],nativeRuns:[] as any[],mlxRows:[] as any[],mlxModels:options.emptyMlx?restoredMlx:[{name:'MLX Llama checkpoint',path:'/local/mlx-llama'}],mlxDownloadStop:false,mlxDownloadFail:false,version:'0.12',chatStop:false,compareStop:false,benchStop:false,benchFail:false,offline:options.offline??false,missing:options.missing??null,stats,presets:[{id:'default',name:'Default',system:null,num_ctx:null,temperature:null,top_p:null,model:null,created_ms:0}]};
     const runFor = (model: string) => ({id:'run-'+Date.now(),model_name:model,model_digest:model,hw:{...hardware,key:'test'},
-      quant:'Q8_0',suite_id:'anchor-scenarios',suite_version:5,prompt_id:'balanced',prompt_version:1,prompt_tokens:896,
+      quant:'Q8_0',suite_id:'anchor-scenarios',suite_version:6,prompt_id:'balanced',prompt_version:2,prompt_tokens:896,
       gen_tokens:1024,num_ctx:2048,repeats:1,decode_tps_median:options.noDecode?null:options.measurements?21:32,prefill_tps_median:options.measurements?1000:200,ttft_ms_median:options.measurements?80:100,
       source:'local',updated_at:Date.now(),match_quality:'exact',thermal_label:'sustained',env_start:null,env_end:null,
-      rating:null,review:null,notes:null,resident_bytes:options.variants?1.2*1024**3:null,kv_cache_type:"unknown",flash_attn:null,synced_at:null,
+      rating:null,review:null,notes:null,resident_bytes:options.residentBytes??(options.variants?1.2*1024**3:null),kv_cache_type:"unknown",flash_attn:null,synced_at:null,
       ollama_version:state.version,prev_decode_tps_median:null,prev_ollama_version:null});
+    if(options.measured) state.runs.push(...state.models.map((m:any)=>({...runFor(m.id),id:'measured-'+m.id,decode_tps_median:options.measured})));
+    // The backend ranks and headlines the current suite only; history keeps every row.
+    const current = (r:any) => r.suite_version>=6;
     w.__TAURI_INTERNALS__ = {
       transformCallback: (fn: Function) => {callbacks.set(++sequence,fn); return sequence;},
       unregisterCallback: (id: number) => callbacks.delete(id),
@@ -52,9 +61,9 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'library_tags': return options.variants ? [['8b','q4','4.9GB'],['8b-instruct-q4_K_M','q4','4.9GB'],['8b-instruct-q8_0','q8','8.5GB'],['8b-instruct-fp16','f16','16GB'],['8b-instruct-q3_K_S','q3','3.7GB'],['8b-text-q4_K_M','t4','4.9GB'],['70b','70','43GB']]
             .map(([tag,digest,size])=>({tag:args.name+':'+tag,digest,size,context:'128K',modality:'text'})) : [{tag:'fixture-library:8b',digest:'build',size:'4.9GB',context:'128K',modality:'text'}];
           case 'tag_arch': return models[0].arch;
-          case 'list_models': if(state.offline) throw 'Ollama is not reachable'; return state.models;
+          case 'list_models': if(state.offline) throw 'Ollama is not reachable'; if(state.missing==='empty') throw "Ollama isn't installed (or couldn't be found). Install it from https://ollama.com to manage local models."; return state.models;
           case 'get_hardware_profile': case 'refresh_hardware_profile': return hardware;
-          case 'get_server_status': return {reachable:!state.offline,version:state.version,host:'http://localhost:11434',local:true,managed:true};
+          case 'get_server_status': return {reachable:!state.offline&&!state.missing,installed:!state.missing,version:state.offline||state.missing?null:state.version,host:'http://localhost:11434',local:true,managed:!state.offline&&!state.missing};
           case 'running_models': return [];
           case 'list_presets': return structuredClone(state.presets);
           case 'save_preset': state.presets=state.presets.filter((p:any)=>p.id!==args.preset.id).concat(args.preset); return;
@@ -92,7 +101,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             }return;
           }
           case 'stop_comparison':state.compareStop=true;return;
-          case 'bench_runs_for_model': return state.runs.filter((r:any)=>!args.model||r.model_name===args.model);
+          case 'bench_runs_for_model': return state.runs.filter((r:any)=>current(r)&&(!args.model||r.model_name===args.model));
           case 'bench_history': return state.runs;
           case 'bench_sessions': return state.sessions;
           case 'mlx_models': return structuredClone(state.mlxModels);
@@ -125,12 +134,12 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             if(options.failNative) throw 'Could not start uv for MLX. Install uv and try again.';
             const cancelled=state.benchStop,id='mlx-suite-'+Date.now(),outcome=cancelled?'cancelled':'completed';
             const names=['classify','summarize','balanced','expand','creative','rag','draft','codegen','reasoning'];
-            const rows=cancelled?[]:names.map((name,i)=>({...runFor(args.modelPath),id:id+':'+name,model_path:args.modelPath,model_name:'MLX Llama checkpoint',suite_id:'anchor-mlx-scenarios',prompt_id:name,num_ctx:i===0?1024:i<5?2048:i<8?4096:8192,quant:'4-bit',ollama_version:null,resident_bytes:null,notes:'MLX-LM diagnostic phase rates'}));
+            const rows=cancelled?[]:names.map((name,i)=>({...runFor(args.modelPath),id:id+':'+name,model_path:args.modelPath,model_name:'MLX Llama checkpoint',suite_id:'anchor-mlx-scenarios',prompt_id:name,decode_tps_median:name==='classify'?null:32,num_ctx:i===0?1024:i<5?2048:i<8?4096:8192,quant:'4-bit',ollama_version:null,resident_bytes:null,notes:'MLX-LM diagnostic phase rates'}));
             for(const [i,row] of rows.entries()){emit(args.onEvent,{kind:'scenario_started',scenario_id:row.prompt_id,num_ctx:row.num_ctx,index:i+1,total:9});emit(args.onEvent,{kind:'scenario_done',run:row,index:i+1,total:9});}
             state.mlxRows.push(...rows);
             const result={session_id:id,model_name:'MLX Llama checkpoint',outcome,error:null,runtime_version:'MLX 0.32.4 / MLX-LM 0.31.3',report:{protocol_version:1,boundaries_validated:!cancelled,boundary_checks:[{name:'Live allocation',passed:true},{name:'Peak reset with live allocations',passed:true}],identity_unchanged:cancelled?null:true,load_peak_bytes:900e6,memory:cancelled?[]:Array.from({length:21},(_,plan_index)=>({plan_index,baseline_active_bytes:600e6,baseline_cache_bytes:0,peak_bytes:1e9})),rate_status:'diagnostic',comparison_eligible:false,quality:'unchecked'}};
             state.nativeRuns.unshift(result);
-            state.sessions.unshift({id,protocol:'mlx_worker_text_v1',model_name:result.model_name,model_key:args.modelPath,hw_key:'test',created_at:Date.now(),outcome,error:null,planned_attempts:21,recorded_attempts:cancelled?2:21,formula_version:2});
+            state.sessions.unshift({id,protocol:'mlx_worker_text_v1',model_name:result.model_name,model_key:args.modelPath,hw_key:'test',created_at:Date.now(),outcome,error:null,planned_attempts:21,recorded_attempts:cancelled?2:21,formula_version:3});
             emit(args.onEvent,{kind:'done',runs:rows});return rows;
           }
           case 'latest_calibration': return state.calibrations.find((r:any)=>r.model_name===args.model) ?? null;
@@ -146,26 +155,26 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
               report:{protocol_version:1,engine_counters:'diagnostic',phase_timing:'diagnostic',quality:'unverified',reasoning_support:'probed',scope:'Recorded probe set only',
                 probes:names.map((name,i)=>({attempt_id:id+':'+i,outcome,input_count:state.benchStop?'unverified':i<6?'cross_checked_for_probe':'unverified',cache:state.benchStop||i>=6?'unverified':i===1?'observed_prefix_reuse':'observed_uncached',finish:state.benchStop?'unverified':i===5?'reported_stop_eos_or_stop_sequence':'cap_reached',stream:state.benchStop?'incomplete_or_invalid':'valid_terminal_and_transport_close',visible_tokens:state.benchStop?null:name==='reasoning'?0:name==='cap_one'?1:32,reasoning_tokens:state.benchStop?null:name==='reasoning'?256:0,output_count:'diagnostic',diagnostic_prefill_tps:200,diagnostic_decode_tps:name==='cap_one'?1000000:32,post_first_decode_tps:name==='cap_one'?null:31,post_first_decode_unavailable_reason:name==='cap_one'?'no_post_first_token_decode_work':null}))}};
             state.calibrations.unshift(result);
-            state.sessions.unshift({id,protocol:'ollama_calibration_serving_v1',model_name:args.model,hw_key:'test',created_at:Date.now(),outcome,error:null,planned_attempts:11,recorded_attempts:names.length,formula_version:2});
+            state.sessions.unshift({id,protocol:'ollama_calibration_serving_v1',model_name:args.model,hw_key:'test',created_at:Date.now(),outcome,error:null,planned_attempts:11,recorded_attempts:names.length,formula_version:3});
             return result;
           }
-          case 'latest_measurements': return Object.values(Object.fromEntries(state.runs.map((r:any)=>[r.model_name,r])));
+          case 'latest_measurements': return Object.values(Object.fromEntries(state.runs.filter(current).map((r:any)=>[r.model_name,r])));
           case 'run_benchmark': {
             state.benchStop=false;emit(args.onEvent,{kind:'status',message:'Warming up'});
             if(state.benchFail) {
-              const row={...runFor(args.model),id:'partial-'+Date.now(),prompt_id:'classify',prompt_tokens:768,gen_tokens:32,num_ctx:1024};
+              const row={...runFor(args.model),id:'partial-'+Date.now(),prompt_id:'classify',prompt_tokens:768,gen_tokens:32,num_ctx:1024,decode_tps_median:null};
               emit(args.onEvent,{kind:'scenario_started',scenario_id:'classify',num_ctx:1024,index:1,total:9});
               emit(args.onEvent,{kind:'scenario_done',run:row,index:1,total:9});
               emit(args.onEvent,{kind:'scenario_started',scenario_id:'balanced',num_ctx:2048,index:2,total:9});
               await sleep(1400);
               state.runs.push(row);
-              state.sessions.unshift({id:'failed-'+Date.now(),protocol:'ollama_http_serving',model_name:args.model,hw_key:'test',created_at:Date.now(),outcome:'failed',error:'Generation interrupted by the runtime',planned_attempts:21,recorded_attempts:3,formula_version:2});
+              state.sessions.unshift({id:'failed-'+Date.now(),protocol:'ollama_http_serving',model_name:args.model,hw_key:'test',created_at:Date.now(),outcome:'failed',error:'Generation interrupted by the runtime',planned_attempts:21,recorded_attempts:3,formula_version:3});
               throw 'Generation interrupted by the runtime';
             }
             if(options.measurements) {emit(args.onEvent,{kind:'sample',chunks_per_sec:12});await sleep(500);}
             await sleep(700);
             const runs=state.benchStop?[]:[runFor(args.model)];state.runs.push(...runs);
-            state.sessions.unshift({id:'session-'+Date.now(),model_name:args.model,hw_key:'test',created_at:Date.now(),outcome:state.benchStop?'cancelled':'completed',error:null,planned_attempts:2,recorded_attempts:state.benchStop?1:2,formula_version:2});
+            state.sessions.unshift({id:'session-'+Date.now(),model_name:args.model,hw_key:'test',created_at:Date.now(),outcome:state.benchStop?'cancelled':'completed',error:null,planned_attempts:2,recorded_attempts:state.benchStop?1:2,formula_version:3});
             if(options.measurements && runs.length) {emit(args.onEvent,{kind:"scenario_started",scenario_id:"balanced",num_ctx:2048,index:1,total:9});emit(args.onEvent,{kind:"scenario_done",run:runs[0],index:1,total:9});}
             emit(args.onEvent,{kind:'done',runs});return runs;
           }
@@ -176,6 +185,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'os_supports': return args.minimum==='15.0'&&!options.updateNeedsMacos;
           case 'plugin:updater|download_and_install': emit(args.onEvent,{event:'Started',data:{contentLength:100}});await sleep(150);if(state.updateFail)throw 'fixture package download failed';emit(args.onEvent,{event:'Progress',data:{chunkLength:100}});return;
           case 'restart_app': return;
+          case 'plugin:opener|open_url': return;
           default: throw new Error('Unhandled E2E command: '+cmd);
         }
       },
@@ -320,6 +330,7 @@ test('unavailable decode retains TTFT and cannot share a fabricated zero',async(
   await expect(row).toContainText('N/A');
   await page.getByText('Unavailable measurements',{exact:false}).click();
   await expect(page.getByText('N/A is never treated as zero.',{exact:false})).toBeVisible();
+  await expect(page.getByText(/\b64\b.*\btokens?\b/).first(),'the minimum answer length is stated').toBeVisible();
   await expect(page.getByRole('region',{name:'Benchmark status'})).toContainText('TTFT 100 ms');
   await row.click();
   await expect(page.getByRole('button',{name:/Share .* result/})).toBeDisabled();
@@ -637,7 +648,9 @@ test('MLX uses the shared suite and named model picker with runtime-scoped histo
   await nav(page,'Explore').click();await nav(page,'Benchmark').click();
   await expect(page.getByRole('button',{name:'Run suite',exact:true})).toBeVisible();
   const classify=page.getByRole('button').filter({hasText:'classify'}).filter({hasText:'768'});
-  await expect(classify).toContainText('32.0');
+  await expect(classify).toContainText('N/A');
+  const summarize=page.getByRole('button').filter({hasText:'summarize'}).filter({hasText:'1536'});
+  await expect(summarize).toContainText('32.0');
   await page.getByText('Measurement checks',{exact:true}).click();
   await expect(page.getByText('Runtime-reported phase rates; timing boundaries are unverified.',{exact:true})).toBeVisible();
   await expect(page.getByLabel('Benchmarks view')).not.toContainText(/\bdiagnostic\b/i);
@@ -653,7 +666,7 @@ test('MLX uses the shared suite and named model picker with runtime-scoped histo
   for(const [width,theme] of [[800,'dark'],[1440,'light']] as const){
     await page.setViewportSize({width,height:900});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await expect(classify.getByText('32.0',{exact:true})).toBeInViewport();
+    await expect(summarize.getByText('32.0',{exact:true})).toBeInViewport();
     await expect(classify.getByText('100',{exact:true})).toBeInViewport();
     await page.screenshot({path:test.info().outputPath('mlx-shared-suite-')+width+'-'+theme+'.png'});
   }
@@ -667,7 +680,7 @@ test('MLX uses the shared suite and named model picker with runtime-scoped histo
   const preview=page.getByRole('dialog',{name:'Share benchmark card'});
   await expect(preview.getByRole('img')).toBeVisible();
   const cardText=await page.evaluate(()=>(window as any).__cardText);
-  expect(cardText).toContain('MLX benchmark v5');
+  expect(cardText).toContain('MLX benchmark v6');
   expect(cardText).toContain('Runtime-specific timing · quality equivalence unchecked');
   expect(cardText).not.toMatch(/diagnostic/i);
   await preview.screenshot({path:test.info().outputPath('mlx-benchmark-share.png')});
@@ -760,7 +773,7 @@ test('benchmark setup, progress and partial failure stay clear without reusing o
   await expect(page.getByRole('alert')).toContainText('Run could not finish');
   await expect(balanced).toContainText('Failed');
   await expect(page.getByRole('region',{name:'Benchmark status'})).toContainText('1 of 9 workloads completed this run');
-  await expect(page.getByRole('button').filter({hasText:'classify'}).filter({hasText:'768'})).toContainText('32.0');
+  await expect(page.getByRole('button').filter({hasText:'classify'}).filter({hasText:'768'})).toContainText('N/A');
   await expect(page.getByRole('alert').getByText('Generation interrupted by the runtime',{exact:true})).toBeHidden();
   await page.getByText('Error details',{exact:true}).click();
   await expect(page.getByRole('alert').getByText('Generation interrupted by the runtime',{exact:true})).toBeVisible();
@@ -939,3 +952,220 @@ test('unavailable update endpoint stays silent while the app remains usable',asy
   await boot(page,{updateCheckFails:true});await expect(page.getByRole('button',{name:'Update and restart'})).toHaveCount(0);
   await nav(page,'Benchmark').click();await expect(page.getByRole('heading',{name:'Benchmarks',exact:true})).toBeVisible();
 });
+
+const llamaArch={architecture:'llama',block_count:16,head_count:32,head_count_kv:8,key_length:64,value_length:64};
+const verdicts: Record<string,RegExp>={ok:/Fits/i,tight:/Tight/i,partly_cpu:/Partly on (the )?CPU/i,wont_fit:/Won't fit/i};
+for(const c of fitVerdicts){
+  test('GPU memory limit verdict: '+c.name,async({page})=>{
+    await boot(page,{hardware:{memory_bytes:c.memory_bytes,gpu_memory_limit_bytes:c.gpu_memory_limit_bytes},installed:[{size_bytes:c.size_bytes,arch:llamaArch}]});
+    await page.getByLabel('Fit context').selectOption(String(c.context));
+    const row=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true});
+    await row.click();
+    const inspector=page.getByRole('region',{name:'Memory fit'});
+    for(const [tier,label] of Object.entries(verdicts)){
+      const headline=new RegExp(label.source+' at ','i');
+      if(tier===c.tier){await expect(row).toContainText(label);await expect(inspector).toContainText(headline);}
+      else{await expect(row).not.toContainText(label);await expect(inspector).not.toContainText(headline);}
+    }
+    await page.getByRole('button',{name:/^Fits at /}).click();
+    await expect(row).toHaveCount(c.tier==='ok'?1:0);
+    // Pickers always judge at the default context.
+    if(c.context===4096){
+      await nav(page,'Try').click();await page.getByRole('combobox',{name:'Chat model'}).click();
+      await expect(page.getByRole('option').filter({hasText:catalog[0].name})).toContainText(verdicts[c.tier]);
+    }
+  });
+}
+
+test('observed memory smaller than the weights is hidden, a plausible one is shown',async({page})=>{
+  await boot(page,{installed:[{size_bytes:4*1024**3}],measured:21,residentBytes:220*1024**2});
+  await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
+  const inspector=page.getByRole('region',{name:'Model inspector'});
+  await expect(inspector).toContainText('21.0 tok/s measured');
+  await expect(inspector).not.toContainText('observed');
+  await page.evaluate(()=>{for(const r of (window as any).__e2e.runs)r.resident_bytes=4.3*1024**3;window.dispatchEvent(new Event('anchor:measurements'));});
+  await expect(inspector).toContainText('4.3 GiB observed');
+});
+
+test('catalog download sizes are the real ones',async({page})=>{
+  await boot(page,{fullCatalog:true});await page.getByRole('tab',{name:'Find',exact:true}).click();
+  // The same three anchors as the CLI stage, in GiB.
+  for(const [id,size] of [['llama3.2:1b','1.2 GiB'],['qwen3:8b','4.9 GiB'],['command-r:35b','17.4 GiB']]){
+    const name=fullCatalog.find((m:any)=>m.id===id).name;
+    await page.getByLabel('Filter suggested models').fill(name);
+    await page.getByRole('button',{name:'Inspect '+name,exact:true}).click();
+    await expect(page.getByRole('region',{name:'Model inspector'}).getByRole('button',{name:'Download · '+size,exact:true})).toBeVisible();
+  }
+});
+
+test('results from the previous suite are history, labelled legacy',async({page})=>{
+  await boot(page,{measured:32});
+  await page.evaluate(()=>{const s=(window as any).__e2e;s.runs.push({...s.runs[0],id:'previous-method',suite_version:5,decode_tps_median:999});window.dispatchEvent(new Event('anchor:measurements'));});
+  await expect(page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true})).toContainText('32.0 tok/s');
+  await nav(page,'Benchmark').click();
+  await page.getByText('Run history',{exact:false}).first().click();
+  await expect(page.getByText(/^v5 · legacy/)).toHaveCount(1);
+  await expect(page.getByText(/^v6 · (?!legacy)/).first()).toBeVisible();
+});
+
+// Ollama's rule (server/routes.go): 4K below 23 GiB of GPU memory, 32K below 47 GiB, 256K above.
+for(const [limit,shown,other] of [[12713115648,/\b4K\b|4,?096/,/\b32K\b|32,?768/],[32*1024**3,/\b32K\b|32,?768/,/\b4K\b|4,?096/]] as const){
+  test('use from other apps names the default context and copies a variant command, GPU limit '+limit,async({page,context})=>{
+    await context.grantPermissions(['clipboard-read','clipboard-write']);
+    await boot(page,{hardware:{memory_bytes:Math.round(limit/0.74),gpu_memory_limit_bytes:limit}});
+    await page.getByLabel('Fit context').selectOption('16384');
+    await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
+    await page.getByText('Use from other apps',{exact:true}).click();
+    const section=page.locator('details').filter({hasText:'Use from other apps'});
+    await expect(section).toContainText(/default/i);await expect(section).toContainText(shown);await expect(section).not.toContainText(other);
+    const block=section.locator('pre').filter({hasText:'ollama create'});
+    await expect(block).toHaveCount(1);
+    await block.locator('xpath=ancestor::*[.//button][1]').getByRole('button',{name:/copy/i}).click();
+    const command=await page.evaluate(()=>navigator.clipboard.readText());
+    // Run what was copied against a stand-in `ollama`; like the real one, it needs a readable Modelfile, not "-".
+    expect(command).not.toMatch(/curl|https?:/);
+    const dir=fs.mkdtempSync(path.join(os.tmpdir(),'anchor-variant-'));
+    try{
+      fs.writeFileSync(path.join(dir,'ollama'),`#!/bin/sh\n[ "$1" = create ] || exit 2\nshift\nfile=Modelfile\nwhile [ $# -gt 0 ]; do case "$1" in -f|--file) file="$2"; shift 2;; *) echo "NAME $1" >>"${dir}/created"; shift;; esac; done\n[ -e "$file" ] || exit 3\ncat "$file" >>"${dir}/created"\n`,{mode:0o755});
+      execFileSync('/bin/sh',['-c',command],{cwd:dir,env:{PATH:dir+':/usr/bin:/bin',HOME:dir,TMPDIR:dir},timeout:10_000});
+      const created=fs.readFileSync(path.join(dir,'created'),'utf8');
+      expect(created).toMatch(/^PARAMETER num_ctx 16384$/m);
+      expect(created).toMatch(new RegExp('^FROM '+catalog[0].id+'$','m'));
+      expect(created.match(/^NAME (.+)$/m)?.[1]).not.toBe(catalog[0].id);
+    }finally{fs.rmSync(dir,{recursive:true,force:true});}
+  });
+}
+
+test('comparison runs at the selected context and says when an answer was cut off',async({page})=>{
+  await boot(page,{stats:{done_reason:'length'}});await nav(page,'Compare').click();
+  await page.getByLabel('Fit context').selectOption('16384');
+  await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
+  await page.getByLabel('Prompt',{exact:true}).fill('A long answer');
+  await page.getByRole('button',{name:'Run comparison'}).click();
+  await expect(page.getByText(/cut off/i)).toHaveCount(2);
+  expect(await page.evaluate(()=>(window as any).__e2e.calls.find((c:any)=>c.cmd==='compare_models').args.numCtx)).toBe(16384);
+  await page.evaluate(()=>{(window as any).__e2e.stats.done_reason='stop';});
+  await page.getByRole('button',{name:'Run comparison'}).click();
+  await expect.poll(()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='compare_models').length)).toBe(2);
+  await expect(page.getByText('Answer from '+catalog[1].id,{exact:true})).toBeVisible();
+  await expect(page.getByText(/cut off/i)).toHaveCount(0);
+});
+
+test('missing Ollama keeps the saved library and links to the installer',async({page})=>{
+  await boot(page,{missing:'cached'});
+  const row=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true});
+  await expect(row).toBeVisible();
+  const install=page.getByRole('link',{name:/install ollama/i});
+  await expect(install).toHaveAttribute('href',/^https:\/\/ollama\.com(\/|$)/);
+  await install.click();
+  await expect.poll(()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='plugin:opener|open_url').map((c:any)=>new URL(c.args.url).host))).toEqual(['ollama.com']);
+  await page.evaluate(()=>{(window as any).__e2e.missing=null;});
+  await expect(install).toHaveCount(0,{timeout:10_000});
+  await expect(row).toBeVisible();
+});
+
+test('missing Ollama with nothing saved still links to the installer',async({page})=>{
+  await boot(page,{missing:'empty'});
+  await expect(page.getByRole('link',{name:/install ollama/i})).toHaveAttribute('href',/^https:\/\/ollama\.com(\/|$)/);
+});
+
+test('an installed row describes its size, fit and speed to assistive technology',async({page})=>{
+  await boot(page,{measured:132.5});
+  const row=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true});
+  for(const fact of [/1\.0 GiB/,/fits/i,/132\.5 tok\/s/,/measured/i]) await expect(row).toHaveAccessibleDescription(fact);
+});
+
+test('Escape closes the inspector, but only after anything open above it',async({page})=>{
+  await boot(page);
+  const row=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}),inspector=page.getByRole('region',{name:'Model inspector'});
+  await row.click();await expect(inspector).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(inspector).toHaveCount(0);await expect(row).toBeFocused();
+  await row.click();await page.getByRole('button',{name:'Remove model',exact:true}).click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();await page.keyboard.press('Escape');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);await expect(inspector).toBeVisible();
+  await page.getByRole('button',{name:'Search or run a command'}).click();
+  const search=page.getByRole('textbox',{name:'Command palette search'});await expect(search).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveCount(0);await expect(inspector).toBeVisible();
+});
+
+test('Storage claims only what Anchor knows about use',async({page})=>{
+  const old=new Date(Date.now()-60*86_400_000).toISOString();
+  await boot(page,{installed:[{modified_at:old},{modified_at:old}]});await nav(page,'Storage').click();
+  const main=page.locator('main:visible');
+  await expect(main).toContainText('Not used in Anchor');
+  expect(await main.innerText()).not.toMatch(/\bunused\b|\bstale\b/i);
+  await page.getByRole('button',{name:/^Select .*\(2\)$/}).click();
+  for(const m of catalog.slice(0,2)) await expect(page.getByRole('checkbox',{name:'Select '+m.name})).toBeChecked();
+});
+
+/** Every piece of text and icon inside `root` as drawn, after clipping by scrolling or truncating ancestors. */
+const drawn=(root:Locator)=>root.evaluate(root=>{
+  const items: {text:string;left:number;right:number;top:number;bottom:number;lines:number;clipped:boolean}[]=[];
+  const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT|NodeFilter.SHOW_ELEMENT);
+  for(let node=walker.nextNode();node;node=walker.nextNode()){
+    const icon=node instanceof SVGSVGElement;
+    if(!icon&&!(node instanceof Text&&node.data.trim())) continue;
+    const range=document.createRange();range.selectNode(node);
+    const full=icon?(node as SVGSVGElement).getBoundingClientRect():range.getBoundingClientRect();
+    let {left,right,top,bottom}=full;
+    for(let el=node.parentElement;el;el=el===root?null:el.parentElement){
+      if(getComputedStyle(el).overflowX==='visible') continue;
+      const box=el.getBoundingClientRect();left=Math.max(left,box.left);right=Math.min(right,box.right);top=Math.max(top,box.top);bottom=Math.min(bottom,box.bottom);
+    }
+    if(right-left<=1||bottom-top<=1) continue; // screen-reader-only text
+    items.push({text:icon?'<icon>':(node as Text).data.trim(),left,right,top,bottom,clipped:right<full.right-1||left>full.left+1,
+      lines:icon?1:new Set(Array.from(range.getClientRects(),r=>Math.round(r.top))).size});
+  }
+  return items;
+});
+const collisions=(items:Awaited<ReturnType<typeof drawn>>)=>items.flatMap((a,i)=>items.slice(i+1)
+  .filter(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1).map(b=>a.text+' × '+b.text));
+
+for(const width of [800,1100,1440]){
+  test('model rows keep speed and chevron apart at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});await boot(page,{measured:132.5});
+    const row=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true});
+    for(const state of ['list only','inspector open']){
+      const items=await drawn(row);
+      expect(collisions(items),state).toEqual([]);
+      for(const text of ['132.5 tok/s','measured']) expect(items.find(i=>i.text===text),state+': '+text).toMatchObject({clipped:false,lines:1});
+      await row.click();
+    }
+  });
+
+  test('comparison metrics are whole at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await boot(page,{stats:{eval_count:1536,eval_duration_ns:11.6e9,prompt_eval_count:3584,ttft_ms:4213,total_duration_ns:15.9e9}});
+    await nav(page,'Compare').click();
+    await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
+    await page.getByLabel('Prompt',{exact:true}).fill('Measure');await page.getByRole('button',{name:'Run comparison'}).click();
+    const metrics=page.getByText('TTFT',{exact:true}).locator('xpath=ancestor::*[contains(.,"tok/s") and contains(.,"Total")][1]');
+    await expect(metrics).toHaveCount(2);
+    for(const pane of await metrics.all()){
+      const items=await drawn(pane);
+      expect(collisions(items)).toEqual([]);
+      for(const text of ['132.4 tok/s','4213 ms','16 s']) expect(items.find(i=>i.text===text),text).toMatchObject({clipped:false,lines:1});
+    }
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+
+  test('every picker row shows which model it is at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    const variants=['qwen2.5-coder:7b-instruct-q4_K_M','qwen2.5-coder:7b-instruct-q8_0'].map(id=>({id,name:id}));
+    await boot(page,{fullCatalog:true,installed:[{},{},...variants]});
+    const names=new Set([...fullCatalog,...variants].flatMap((m:any)=>[m.id,m.name]));
+    for(const [tool,picker] of [['Try','Chat model'],['Compare','Model A model'],['Benchmark','Benchmark model']]){
+      await nav(page,tool).click();await page.getByRole('combobox',{name:picker}).click();
+      await expect(page.getByRole('listbox').getByRole('option').first()).toBeVisible();
+      const unreadable=[];
+      for(const option of await page.getByRole('listbox').getByRole('option').all()){
+        const items=await drawn(option);
+        if(!items.some(i=>names.has(i.text)&&!i.clipped)) unreadable.push(items.map(i=>i.text).join(' '));
+      }
+      expect(unreadable,picker).toEqual([]);
+      await page.keyboard.press('Escape');
+    }
+  });
+}

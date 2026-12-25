@@ -1,0 +1,12 @@
+[
+  {"name": "comfortably inside RAM and the GPU limit", "size_bytes": 9663676416, "context": 4096, "memory_bytes": 17179869184, "gpu_memory_limit_bytes": 12713115648, "tier": "ok"},
+  {"name": "short on RAM headroom but still all on the GPU", "size_bytes": 12348030976, "context": 4096, "memory_bytes": 17179869184, "gpu_memory_limit_bytes": 16106127360, "tier": "tight"},
+  {"name": "fits RAM, exceeds the GPU limit", "size_bytes": 13421772800, "context": 4096, "memory_bytes": 17179869184, "gpu_memory_limit_bytes": 12713115648, "tier": "partly_cpu"},
+  {"name": "weights fit the GPU limit until the context is counted", "size_bytes": 10737418240, "context": 32768, "memory_bytes": 17179869184, "gpu_memory_limit_bytes": 12713115648, "tier": "partly_cpu"},
+  {"name": "the same model at a short context", "size_bytes": 10737418240, "context": 4096, "memory_bytes": 17179869184, "gpu_memory_limit_bytes": 12713115648, "tier": "ok"},
+  {"name": "inside the GPU limit but not the 1 GiB Ollama keeps free", "size_bytes": 11811160064, "context": 4096, "memory_bytes": 17179869184, "gpu_memory_limit_bytes": 12713115648, "tier": "partly_cpu"},
+  {"name": "plenty of RAM headroom under a lowered GPU limit", "size_bytes": 9663676416, "context": 4096, "memory_bytes": 17179869184, "gpu_memory_limit_bytes": 8589934592, "tier": "partly_cpu"},
+  {"name": "exceeds RAM as well as the GPU limit", "size_bytes": 15032385536, "context": 4096, "memory_bytes": 17179869184, "gpu_memory_limit_bytes": 12713115648, "tier": "wont_fit"},
+  {"name": "larger Mac over its own GPU limit", "size_bytes": 53687091200, "context": 4096, "memory_bytes": 68719476736, "gpu_memory_limit_bytes": 51539607552, "tier": "partly_cpu"},
+  {"name": "unknown GPU limit falls back to RAM alone", "size_bytes": 13421772800, "context": 4096, "memory_bytes": 17179869184, "gpu_memory_limit_bytes": null, "tier": "tight"}
+]

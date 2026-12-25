@@ -56,11 +56,11 @@ export async function terminalLive({ root, binary, scratch, env, commands, child
     ui.send('\r'); await ui.waitScreen('Measured workloads'); await ui.waitScreen('TTFT ms');
     await ui.waitScreen('Run 1');
     assert(ui.screen.includes('PREFILL t/s'));
-    assert.match(ui.screen, /› classify\s+1024\s+\d+\.\d\s+\d+\.\d\s+\d+\.\d$/m);
+    assert.match(ui.screen, /› classify\s+1024\s+\d+\.\d\s+N\/A\s+\d+\.\d$/m);
     ui.send('\r'); await ui.waitScreen('Measurement report');
     await ui.waitScreen('classify · 3/3 repeats');
     if (runtime === 'mlx') await ui.waitScreen('MLX boundary checks: Passed');
-    assert.match(ui.screen, /decode \d+\.\d tok\/s · TTFT \d+\.\d ms/);
+    assert.match(ui.screen, /decode N\/A · TTFT \d+\.\d ms/);
     assert.doesNotMatch(ui.screen, /"decode_tps_median"|"attempts"/);
     await ui.capture('terminal-live-' + runtime + '-saved-report');
     await ui.escape(); await ui.waitScreen('Measured workloads'); await ui.waitScreen('TTFT');
@@ -69,7 +69,7 @@ export async function terminalLive({ root, binary, scratch, env, commands, child
     ui.send('\x15' + file + '\t\r'); await ui.waitScreen('Evidence saved to');
     const evidence = JSON.parse(await readFile(file, 'utf8'));
     assert.equal(evidence.session.outcome, 'completed');
-    assert.equal(evidence.session.formula_version, 2);
+    assert.equal(evidence.session.formula_version, 3);
     assert.equal(evidence.session.config.protocol.startsWith('mlx_'), runtime === 'mlx');
     assert.deepEqual(await run(['bench', 'replay', file]), evidence.derived);
     if (runtime === 'ollama') {
