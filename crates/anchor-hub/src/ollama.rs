@@ -45,13 +45,6 @@ const GENERATE_READ_TIMEOUT: Duration = Duration::from_secs(300);
 /// carries a `context` token array we ignore, but it stays well under this.
 const MAX_GENERATE_LINE_BYTES: usize = 1 << 20; // 1 MiB
 
-/// Default brevity preprompt for comparison runs — shorter answers mean less
-/// wait time when generating both models back-to-back.
-pub const DEFAULT_SYSTEM_PROMPT: &str = "Answer concisely and directly.";
-
-/// Default hard cap on generated tokens for comparison runs.
-pub const DEFAULT_NUM_PREDICT: u64 = 256;
-
 /// The running server's version string, from `GET /api/version`.
 ///
 /// Recorded on benchmark results: throughput changes between Ollama releases, so
@@ -263,19 +256,18 @@ pub struct GenerateRequest {
 }
 
 impl GenerateRequest {
-    /// A comparison-tuned request: brevity preprompt, capped length, and
-    /// `keep_alive: 0` so the weights are evicted the instant the model finishes,
-    /// freeing RAM for the next model in a side-by-side comparison.
+    /// A comparison request: the user's prompt with nothing added and no answer
+    /// cap, and `keep_alive: 0` so the weights are evicted the instant the model
+    /// finishes, freeing RAM for the next model in a side-by-side comparison.
     ///
     /// `think: false` keeps thinking-capable models (e.g. qwen3) answering
-    /// directly — otherwise their reasoning eats the whole `num_predict` budget
-    /// and `response` comes back empty.
+    /// directly, so both panes show answers rather than reasoning.
     pub fn for_comparison(model: impl Into<String>, prompt: impl Into<String>) -> Self {
         Self {
             model: model.into(),
             prompt: prompt.into(),
-            system: Some(DEFAULT_SYSTEM_PROMPT.to_string()),
-            num_predict: Some(DEFAULT_NUM_PREDICT),
+            system: None,
+            num_predict: None,
             keep_alive_secs: 0,
             think: Some(false),
             num_ctx: None,
@@ -286,10 +278,9 @@ impl GenerateRequest {
     /// A measurement-tuned request.
     ///
     /// Differs from [`for_comparison`](Self::for_comparison) on every axis that
-    /// affects a number: no brevity preprompt (it shortens the answer, and we
-    /// want a fixed token count), `temperature: 0` so the same prompt does the
-    /// same work every time, and an explicit `num_ctx` because throughput
-    /// depends on it. `keep_alive` is held open so the caller can read the
+    /// affects a number: a fixed `num_predict`, `temperature: 0` so the same
+    /// prompt does the same work every time, and an explicit `num_ctx` because
+    /// throughput depends on it. `keep_alive` is held open so the caller can read the
     /// resident size out of `/api/ps` before the weights are evicted.
     pub fn for_benchmark(
         model: impl Into<String>,
@@ -340,6 +331,8 @@ struct GenerateChunk {
     eval_count: Option<u64>,
     #[serde(default)]
     eval_duration: Option<u64>,
+    #[serde(default)]
+    done_reason: Option<String>,
 }
 
 impl GenerateChunk {
@@ -354,6 +347,7 @@ impl GenerateChunk {
             prompt_eval_duration_ns: self.prompt_eval_duration,
             eval_count: self.eval_count,
             eval_duration_ns: self.eval_duration,
+            done_reason: self.done_reason,
         }
     }
 }
@@ -389,6 +383,9 @@ pub struct GenerationStats {
     /// Engine generation-phase duration (diagnostic); first-token work may be excluded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub eval_duration_ns: Option<u64>,
+    /// Why the answer ended: `"stop"`, or `"length"` when it was cut off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub done_reason: Option<String>,
 }
 
 /// Maps a `/api/tags` entry onto an Anchor [`Model`] marked installed.
@@ -925,6 +922,8 @@ struct ChatChunk {
     eval_count: Option<u64>,
     #[serde(default)]
     eval_duration: Option<u64>,
+    #[serde(default)]
+    done_reason: Option<String>,
 }
 
 impl ChatChunk {
@@ -938,6 +937,7 @@ impl ChatChunk {
             prompt_eval_duration_ns: self.prompt_eval_duration,
             eval_count: self.eval_count,
             eval_duration_ns: self.eval_duration,
+            done_reason: self.done_reason,
         }
     }
 }

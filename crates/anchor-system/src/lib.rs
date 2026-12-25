@@ -145,6 +145,7 @@ fn minimal_profile() -> HardwareProfile {
         performance_cores: None,
         efficiency_cores: None,
         gpu_cores: None,
+        gpu_memory_limit_bytes: gpu_memory_limit_bytes(),
         os_version: None,
         apple_silicon,
         model_name: None,
@@ -179,6 +180,7 @@ pub fn parse_profile(json: &str) -> Result<HardwareProfile> {
         performance_cores,
         efficiency_cores,
         gpu_cores: parse_gpu_cores(&raw.displays),
+        gpu_memory_limit_bytes: gpu_memory_limit_bytes(),
         os_version: sw.os_version.as_deref().and_then(strip_os_version),
         apple_silicon,
         model_name: hw.machine_name,
@@ -196,6 +198,42 @@ fn parse_gpu_cores(displays: &[RawDisplay]) -> Option<u32> {
         .find(|d| d.sppci_bus.as_deref() == Some("spdisplays_builtin"))
         .and_then(cores)
         .or_else(|| displays.iter().find_map(cores))
+}
+
+/// Metal's `recommendedMaxWorkingSetSize`, or `None` without a Metal device.
+///
+/// Plain C calls rather than an Objective-C crate: one object, one property.
+fn gpu_memory_limit_bytes() -> Option<u64> {
+    use std::ffi::{c_char, c_void};
+
+    #[link(name = "Metal", kind = "framework")]
+    extern "C" {
+        fn MTLCreateSystemDefaultDevice() -> *mut c_void;
+    }
+    // Metal returns no default device to a command-line process that doesn't link Core Graphics.
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" {}
+    #[link(name = "objc")]
+    extern "C" {
+        fn sel_registerName(name: *const c_char) -> *const c_void;
+        fn objc_msgSend();
+        fn objc_release(object: *mut c_void);
+    }
+
+    // SAFETY: the device is checked for null and released once, and the message send
+    // is cast to the property's real signature, `- (uint64_t)recommendedMaxWorkingSetSize`.
+    let bytes = unsafe {
+        let device = MTLCreateSystemDefaultDevice();
+        if device.is_null() {
+            return None;
+        }
+        let get: unsafe extern "C" fn(*mut c_void, *const c_void) -> u64 =
+            std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        let bytes = get(device, sel_registerName(c"recommendedMaxWorkingSetSize".as_ptr()));
+        objc_release(device);
+        bytes
+    };
+    (bytes > 0).then_some(bytes)
 }
 
 /// `"18 GB"` → bytes. Returns `None` for missing/unknown units or non-numbers.

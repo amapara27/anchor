@@ -7,6 +7,10 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 
+[features]
+# Test-only endpoint overrides; refused in release builds.
+e2e = []
+
 [dependencies]
 anchor-core = { workspace = true }
 anchor-system = { workspace = true }

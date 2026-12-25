@@ -5,6 +5,9 @@
 //! works when Ollama is offline, and drives pulls/removals. This crate is free of
 //! any Tauri/UI dependency so it stays testable and reusable from a future CLI.
 
+#[cfg(all(feature = "e2e", not(debug_assertions)))]
+compile_error!("e2e overrides must never be enabled in release builds");
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 

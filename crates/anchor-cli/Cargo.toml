@@ -12,7 +12,7 @@ name = "anchor"
 path = "src/main.rs"
 
 [features]
-e2e = []
+e2e = ["anchor-hub/e2e"]
 
 [dependencies]
 anchor-core = { workspace = true }

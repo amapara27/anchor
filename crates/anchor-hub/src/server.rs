@@ -42,6 +42,10 @@ pub enum EnsureOutcome {
 
 /// Locates the `ollama` binary, or `None` if it isn't installed.
 pub fn locate_binary() -> Option<PathBuf> {
+    #[cfg(feature = "e2e")]
+    if let Some(path) = std::env::var_os("ANCHOR_E2E_OLLAMA_BIN") {
+        return Some(PathBuf::from(path)).filter(|p| p.is_file());
+    }
     // Without admin rights macOS installs apps to ~/Applications instead.
     let user_app = std::env::var_os("HOME")
         .map(|h| PathBuf::from(h).join("Applications/Ollama.app/Contents/Resources/ollama"));

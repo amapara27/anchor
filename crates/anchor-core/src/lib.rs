@@ -199,6 +199,10 @@ pub struct HardwareProfile {
     /// field existed must fail to parse so the profiler re-runs, rather than
     /// silently loading `None` and poisoning every hardware key derived from it.
     pub gpu_cores: Option<u32>,
+    /// Most memory Metal recommends the GPU use, in bytes: the limit Ollama loads against.
+    // serde reads a missing `Option` as `None` unless a deserializer is named; a cache without this must be re-profiled.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub gpu_memory_limit_bytes: Option<u64>,
     /// macOS product version, e.g. `"15.5"`.
     pub os_version: Option<String>,
     /// True on Apple Silicon (unified memory), i.e. `arch == "aarch64"`.

@@ -10,7 +10,7 @@ import { DownloadProgressBar } from "./DownloadProgressBar";
 import { CheckIcon, DownloadIcon, SearchIcon } from "./icons";
 import { Button } from "./ui/Button";
 
-const TIER_ORDER: Record<FitTier, number> = { ok: 0, tight: 1, wont_fit: 2, unknown: 3 };
+const TIER_ORDER: Record<FitTier, number> = { ok: 0, tight: 1, partly_cpu: 2, wont_fit: 3, unknown: 4 };
 
 /** The curated catalog as a plain, filterable list — best fit on this Mac first. */
 export function SuggestedModels({ onSelect }: { onSelect: (id: string) => void }) {

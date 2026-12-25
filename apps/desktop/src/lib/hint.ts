@@ -14,6 +14,7 @@ import { resolveTokPerSec } from "./tokps.ts";
 const TIER: Record<FitTier, { label: string; tone: string }> = {
   ok: { label: "Fits", tone: "text-ok" },
   tight: { label: "Tight", tone: "text-warn" },
+  partly_cpu: { label: "Partly on CPU", tone: "text-warn" },
   wont_fit: { label: "Won't fit", tone: "text-danger" },
   unknown: { label: "Unknown", tone: "text-fg-subtle" },
 };
@@ -22,13 +23,13 @@ export interface HardwareHint {
   tier: FitTier;
   /** The full verdict, for surfaces that draw the memory breakdown. */
   fit: FitResult;
-  /** "Fits" | "Tight" | "Won't fit" — never colour alone. */
+  /** "Fits" | "Tight" | "Partly on CPU" | "Won't fit" — never colour alone. */
   label: string;
   /** Tailwind text colour token for `label`. */
   tone: string;
   /** GiB of memory the model is short by. Non-null only when `wont_fit`. */
   deficitGB: number | null;
-  /** Predicted (or measured) throughput. Null off Apple Silicon. */
+  /** Predicted (or measured) throughput. Null off Apple Silicon, or unmeasured and partly on the CPU. */
   tps: TokPerSec | null;
   /** "~28.0 tok/s" estimated, "28.0 tok/s" measured — the tilde is the only
    *  claim of precision we make. Null when there's no figure. */
@@ -62,19 +63,21 @@ export interface HintModel {
  */
 export function hardwareHint(
   m: HintModel,
-  profile: { memory_bytes?: number | null; chip?: string | null } | null | undefined,
+  profile: { memory_bytes?: number | null; gpu_memory_limit_bytes?: number | null; chip?: string | null } | null | undefined,
   requestedContext?: number,
 ): HardwareHint {
   const fit = estimateFit(
     m.params_b,
     m.quant as QuantId,
     requestedContext == null ? fitContext(m.contextTokens) : Math.min(requestedContext, m.contextTokens || requestedContext),
-    { memory_bytes: profile?.memory_bytes },
+    { memory_bytes: profile?.memory_bytes, gpu_memory_limit_bytes: profile?.gpu_memory_limit_bytes },
     { arch: m.arch, size_bytes: m.sizeBytes },
   );
   const tps: TokPerSec | null = m.measuredTps
     ? { value: m.measuredTps, source: "measured" }
-    : resolveTokPerSec(profile?.chip ?? null, m.id, m.params_b, m.quant as QuantId, m.sizeBytes);
+    // The estimate assumes the whole model runs on the GPU.
+    : fit.tier === "partly_cpu" ? null
+      : resolveTokPerSec(profile?.chip ?? null, m.id, m.params_b, m.quant as QuantId, m.sizeBytes);
   const { label, tone } = TIER[fit.tier];
   // Gate on the tier, not the sign: with host memory unknown `availableGB` is 0,
   // so headroom is wildly negative and would read as a bogus shortfall.

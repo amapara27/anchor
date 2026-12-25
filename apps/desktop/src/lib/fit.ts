@@ -9,17 +9,20 @@ import { computeBufferBytes, draftKvCacheBytes, kvCacheBytes, recurrentStateByte
 /**
  * How well a model fits the host's memory:
  * - `wont_fit`: needs more memory than the machine has.
+ * - `partly_cpu`: fits in memory but not under the GPU limit, so some layers run on the CPU.
  * - `tight`: fits, but leaves little headroom for the OS and other apps.
  * - `ok`: fits comfortably.
  * - `unknown`: host memory (or the model's parameter count) isn't known.
  */
-export type FitTier = "ok" | "tight" | "wont_fit" | "unknown";
+export type FitTier = "ok" | "tight" | "partly_cpu" | "wont_fit" | "unknown";
 
 // --- Hardware-truth engine -------------------------------------------------
 
 const GIB = 1024 ** 3;
 /** Headroom below this fraction of total memory counts as a "tight" fit. */
 const TIGHT_HEADROOM_RATIO = 0.15;
+/** GPU memory llama.cpp leaves unused when Ollama places a model, in GiB; layers past it go to the CPU. */
+const GPU_RESERVE_GB = 1;
 
 /**
  * Context length to judge at-a-glance fit at. Ollama loads a model with a small
@@ -69,7 +72,7 @@ export function estimateFit(
   params_b: number,
   quant: QuantId,
   contextLength: number,
-  hardware: { memory_bytes: number | null | undefined },
+  hardware: { memory_bytes: number | null | undefined; gpu_memory_limit_bytes?: number | null },
   model?: { arch?: ArchMeta | null; size_bytes?: number | null },
 ): FitResult {
   const availableGB = (hardware.memory_bytes ?? 0) / GIB;
@@ -99,7 +102,13 @@ export function estimateFit(
   if (!hardware.memory_bytes || !params_b) {
     return { tier: "unknown", fits: false, headroomGB, breakdown, kvSource: kv.source };
   }
+  // An unknown GPU limit leaves the verdict to total memory alone.
+  const overGpuLimit =
+    hardware.gpu_memory_limit_bytes != null &&
+    weightsGB + kvCacheGB + computeBufferGB > hardware.gpu_memory_limit_bytes / GIB - GPU_RESERVE_GB;
   const tier: FitTier =
-    headroomGB < 0 ? "wont_fit" : headroomGB < availableGB * TIGHT_HEADROOM_RATIO ? "tight" : "ok";
-  return { tier, fits: headroomGB >= 0, headroomGB, breakdown, kvSource: kv.source };
+    headroomGB < 0 ? "wont_fit"
+      : overGpuLimit ? "partly_cpu"
+        : headroomGB < availableGB * TIGHT_HEADROOM_RATIO ? "tight" : "ok";
+  return { tier, fits: tier === "ok" || tier === "tight", headroomGB, breakdown, kvSource: kv.source };
 }

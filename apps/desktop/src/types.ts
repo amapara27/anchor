@@ -103,6 +103,8 @@ export interface HardwareProfile {
   efficiency_cores: number | null;
   /** GPU cores on Apple Silicon. Null when unknown. */
   gpu_cores: number | null;
+  /** Most memory Metal recommends the GPU use, in bytes. Null when unknown. */
+  gpu_memory_limit_bytes: number | null;
   /** macOS product version, e.g. "15.5". Null when unknown. */
   os_version: string | null;
   /** True on Apple Silicon (unified memory). */
@@ -148,6 +150,8 @@ export interface GenerationStats {
   eval_count?: number;
   /** Engine generation-phase ns; can exclude first-token work. */
   eval_duration_ns?: number;
+  /** Why the answer ended: "stop", or "length" when it was cut off. */
+  done_reason?: string;
 }
 
 /** Which side of a two-model comparison an event belongs to. */
@@ -600,7 +604,7 @@ export type BenchProgress =
   | { kind: "sample"; chunks_per_sec: number };
 
 /** Fit tier, re-exported shape kept in sync with `lib/fit.ts`. */
-export type FitTier = "ok" | "tight" | "wont_fit" | "unknown";
+export type FitTier = "ok" | "tight" | "partly_cpu" | "wont_fit" | "unknown";
 
 /** A throughput figure and whether it was measured on this machine or estimated. */
 export interface TokPerSec {

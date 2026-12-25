@@ -5,7 +5,7 @@
 //! never disagree about whether something fits.
 
 use anchor_core::fit::{self, FitResult, FitTier, KvSource};
-use anchor_core::{ArchMeta, Model};
+use anchor_core::{ArchMeta, HardwareProfile, Model};
 use clap::Args as ClapArgs;
 
 use crate::{fmt_gib, hardware, print_json, registry};
@@ -30,7 +30,7 @@ pub async fn run(args: Args, json: bool) -> Result<(), String> {
         &source,
         args.ctx,
         args.quant.as_deref(),
-        hardware()?.memory_bytes,
+        &hardware()?,
     )?;
     if json {
         return print_json(&breakdown.result);
@@ -116,13 +116,13 @@ fn from_installed(model: &Model) -> Subject {
     }
 }
 
-/// Takes the host's memory rather than reading it, so the decision logic here
+/// Takes the host's hardware rather than reading it, so the decision logic here
 /// is testable without profiling the machine the tests run on.
 fn compute(
     subject: &Subject,
     ctx: Option<u64>,
     quant_override: Option<&str>,
-    memory_bytes: Option<u64>,
+    hardware: &HardwareProfile,
 ) -> Result<Breakdown, String> {
     let context = ctx.unwrap_or_else(|| fit::fit_context(subject.max_context));
     if context == 0 {
@@ -140,10 +140,11 @@ fn compute(
         subject.params_b,
         quant,
         context,
-        memory_bytes,
+        hardware.memory_bytes,
         subject.arch.as_ref(),
         size_bytes,
-    );
+    )
+    .with_gpu_limit(hardware.gpu_memory_limit_bytes);
     Ok(Breakdown {
         kv_per_token: result.breakdown.kv_cache_gb * (1024.0 * 1024.0 * 1024.0) / context as f64,
         context,
@@ -207,6 +208,7 @@ fn verdict(tier: FitTier) -> &'static str {
     match tier {
         FitTier::Ok => "ok",
         FitTier::Tight => "tight",
+        FitTier::PartlyCpu => "partly on CPU (over the GPU memory limit)",
         FitTier::WontFit => "won't fit",
         FitTier::Unknown => "unknown (host memory or parameter count is missing)",
     }
@@ -216,7 +218,7 @@ fn verdict(tier: FitTier) -> &'static str {
 /// in hand, so it skips resolution.
 pub fn print_breakdown(model: &Model) -> Result<(), String> {
     let subject = from_installed(model);
-    let breakdown = compute(&subject, None, None, hardware()?.memory_bytes)?;
+    let breakdown = compute(&subject, None, None, &hardware()?)?;
     print(&subject, &breakdown);
     Ok(())
 }

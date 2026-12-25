@@ -54,6 +54,9 @@ const TIGHT_HEADROOM_RATIO: f64 = 0.15;
 
 const GIB: f64 = (1024 * 1024 * 1024) as f64;
 
+/// GPU memory llama.cpp leaves unused when Ollama places a model, in GiB; layers past it go to the CPU.
+const GPU_RESERVE_GB: f64 = 1.0;
+
 /// Cell granularity: llama.cpp pads every cache to a multiple of 256 cells.
 const CELL_PAD: u64 = 256;
 
@@ -466,6 +469,8 @@ pub enum FitTier {
     Ok,
     /// Fits, but leaves little headroom for the OS and other apps.
     Tight,
+    /// Fits in memory but not under the GPU limit, so some layers run on the CPU.
+    PartlyCpu,
     /// Needs more memory than the machine has.
     WontFit,
     /// Host memory (or the model's parameter count) isn't known.
@@ -486,11 +491,26 @@ pub struct FitBreakdown {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct FitResult {
     pub tier: FitTier,
+    /// Whether all of it runs on the GPU within this Mac's memory.
     pub fits: bool,
     pub headroom_gb: f64,
     pub breakdown: FitBreakdown,
     /// Whether the KV term came from metadata or a parameter-count bucket.
     pub kv_source: KvSource,
+}
+
+impl FitResult {
+    /// Applies the GPU memory limit to a verdict from total memory. An unknown limit changes nothing.
+    pub fn with_gpu_limit(mut self, limit_bytes: Option<u64>) -> Self {
+        let b = &self.breakdown;
+        let needed_gb = b.weights_gb + b.kv_cache_gb + b.compute_buffer_gb;
+        let over = limit_bytes.is_some_and(|limit| needed_gb > limit as f64 / GIB - GPU_RESERVE_GB);
+        if over && matches!(self.tier, FitTier::Ok | FitTier::Tight) {
+            self.tier = FitTier::PartlyCpu;
+            self.fits = false;
+        }
+        self
+    }
 }
 
 /// Realistic context for the default fit check: [`DEFAULT_CONTEXT`], capped by
@@ -510,6 +530,8 @@ pub fn fit_context(max_context: u64) -> u64 {
 /// [`FitResult::kv_source`] says which happened. `size_bytes` is the model's
 /// real on-disk GGUF size and is preferred over `params_b × bpw / 8`, which goes
 /// badly wrong for any quant outside [`QUANTS`].
+///
+/// Judges total memory only; chain [`FitResult::with_gpu_limit`] for the full verdict.
 pub fn estimate_fit(
     params_b: f64,
     quant: &str,
