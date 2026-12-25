@@ -302,10 +302,11 @@ impl Registry {
             });
             for scenario in scenarios {
                 for i in 1..=prompts::repeats_for(scenario, repeats) {
+                    let prompt = scenario.numbered_text(plan.len());
                     plan.push(PlannedAttempt {
                         scenario_id: scenario.id.into(), repeat_index: i, is_warmup: false,
                         prompt_tokens_target: Some(scenario.prompt_tokens),
-                        request: GenerateRequest::for_benchmark(model, scenario.text(), scenario.gen_tokens as u64, *ctx),
+                        request: GenerateRequest::for_benchmark(model, prompt, scenario.gen_tokens as u64, *ctx),
                     });
                 }
             }
@@ -316,7 +317,7 @@ impl Registry {
             model_name: model.into(), model_digest: digest.clone(), quant: quant.clone(), runtime_version: ollama_version.clone(),
             server_is_local: crate::is_local_host(&self.host), concurrency: 1,
             connection_policy: "new HTTP client per attempt; connection setup included".into(),
-            cache_policy: "unverified; distinct warmup prompt; runtime counters retained".into(),
+            cache_policy: "every prompt starts differently, so none reuses another's cache; runtime counters retained".into(),
             counter_calibration: "decode follows the recorded runner convention (GGUF excludes the first token; MLX runner times it); source counters remain separate; TTFT is client-observed".into(), attempts: plan,
             calibration: None, native: None, mlx: None,
             decode_convention: Some(if format.as_deref() == Some("safetensors") { evidence::DecodeConvention::FirstTokenTimed } else { evidence::DecodeConvention::FirstTokenUntimed }),

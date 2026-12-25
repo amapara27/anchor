@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{GenerateRequest, GenerationStats, Registry, Result};
 
-pub const FORMULA_VERSION: u32 = 2;
+pub const FORMULA_VERSION: u32 = 3;
+/// Shorter answers give a rate that is mostly timer noise. Applies from formula 3.
+pub const MIN_DECODE_TOKENS: u64 = 64;
+pub(super) const SHORT_ANSWER: &str = "fewer_than_64_output_tokens";
 pub const RECORD_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -179,7 +182,7 @@ pub fn recalculate(attempt: &Attempt, formula_version: u32) -> Result<AttemptMet
 
 /// [`recalculate`] with the session's recorded [`DecodeConvention`].
 pub fn recalculate_with(attempt: &Attempt, formula_version: u32, convention: Option<DecodeConvention>) -> Result<AttemptMetrics> {
-    if !matches!(formula_version, 1 | 2) {
+    if !matches!(formula_version, 1..=FORMULA_VERSION) {
         return Err(crate::Error::Ollama(format!("unsupported benchmark formula version {formula_version}")));
     }
     let mut counters = GenerationStats::default();
@@ -252,6 +255,7 @@ pub fn recalculate_with(attempt: &Attempt, formula_version: u32, convention: Opt
         use DecodeConvention::{FirstTokenTimed, FirstTokenUntimed};
         decode = match (counters.eval_count, convention) {
             (Some(0), _) | (Some(1), Some(FirstTokenUntimed) | None) => Metric::unknown("no_post_first_token_decode_work"),
+            (Some(n), _) if formula_version >= 3 && n < MIN_DECODE_TOKENS => Metric::unknown(SHORT_ANSWER),
             (Some(n), Some(FirstTokenTimed)) => rate(Some(n), counters.eval_duration_ns),
             (Some(n), Some(FirstTokenUntimed)) => rate(Some(n - 1), counters.eval_duration_ns),
             (None, Some(_)) => Metric::unknown("missing_counter"),
@@ -409,7 +413,7 @@ impl EvidenceExport {
         if self.session.record_version != RECORD_VERSION {
             return Err(crate::Error::Ollama("unsupported benchmark record version".into()));
         }
-        if !matches!(self.session.formula_version, 1 | 2) {
+        if !matches!(self.session.formula_version, 1..=FORMULA_VERSION) {
             return Err(crate::Error::Ollama("unsupported benchmark formula version".into()));
         }
         if self.session.config.calibration.as_ref().is_some_and(|c| c.protocol_version != 1) {

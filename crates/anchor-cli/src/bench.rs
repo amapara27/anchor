@@ -715,6 +715,9 @@ fn print_runs(runs: &[BenchRun], show_match: bool) {
             tail,
         );
     }
+    if runs.iter().any(|r| r.decode_tps_median.is_none()) {
+        println!("— under DECODE: a rate needs at least 64 generated tokens in every repeat.");
+    }
 }
 
 /// How close another machine's run is to this one, appended to its chip name.

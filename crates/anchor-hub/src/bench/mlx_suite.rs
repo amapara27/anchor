@@ -266,6 +266,9 @@ pub fn metrics(a: &Attempt, session: &BenchSession) -> Result<AttemptMetrics> {
                     count(&t, "worker_ns"),
                 ) {
                     (Some(0 | 1), _, _) => Metric::unknown("no_post_first_token_decode_work"),
+                    (Some(n), _, _) if session.formula_version >= 3 && n < super::evidence::MIN_DECODE_TOKENS => {
+                        Metric::unknown(super::evidence::SHORT_ANSWER)
+                    }
                     (Some(n), Some(start), Some(end)) if end > start => {
                         Metric::known((n - 1) as f64 * 1e9 / (end - start) as f64)
                     }

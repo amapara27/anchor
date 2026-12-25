@@ -283,7 +283,7 @@ fn measurement_report(value: &Value) -> String {
         .map(|v| format!(" · {v}"))
         .unwrap_or_default();
     let formula = &session["formula_version"];
-    let timing = if formula == 2 {
+    let timing = if formula.as_u64().is_some_and(|f| f >= 2) {
         "Post-first-token decode · TTFT (time to first token)"
     } else {
         "Legacy decode timing · TTFT (time to first token)"

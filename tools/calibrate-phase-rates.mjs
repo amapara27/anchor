@@ -42,7 +42,7 @@ for (const file of files) {
           && /^[a-fA-F0-9]{64}$/.test(timing.runner_fingerprint.sha256) && timing.model_blob.startsWith('/')
           && timing.runtime_version===e.session.config.runtime_version && timing.model===plan.request.model;
         const first=f.find(f=>f.v.kind==='generation' && f.v.done===false);
-        expected=n>1 ? mlx ? rate(n-1, integer(raw.worker_ns)-integer(first?.v.worker_ns)) : supported ? rate(n-1,integer(raw.eval_duration)) : null : null;
+        expected=n>=(e.session.formula_version>=3 ? 64 : 2) ? mlx ? rate(n-1, integer(raw.worker_ns)-integer(first?.v.worker_ns)) : supported ? rate(n-1,integer(raw.eval_duration)) : null : null;
       }
       close(m.decode_tps.value,expected);
       const uncached = p !== null && cached !== null && cached <= p ? p-cached : null;
