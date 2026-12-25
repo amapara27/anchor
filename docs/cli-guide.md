@@ -71,13 +71,17 @@ anchor settings server --start
 ```
 
 - **Runtimes.** `models ls|info|browse|pull` and `bench run|ls|top|samples` take `--runtime ollama|mlx` (default Ollama). MLX accepts a downloaded catalog ID or a local checkpoint directory. `bench top --runtime mlx` needs `--model` or `--reference` so only compatible tokenizer/template runs are ranked.
+- **Fit.** `anchor fit` works for any Ollama tag, installed or not; without a tag it means `:latest`. For a model that is neither installed nor in the catalog it reads the tag's metadata from Ollama's registry, never the weights. `partly on CPU` means the model needs more than macOS gives the GPU: it runs, but slowly.
 - **Repeats.** The CLI defaults to Thorough; pass `--repeats fast` to match the app's default.
 - **Presets.** `anchor settings presets save ID --name NAME --system TEXT --num-ctx 8192` creates or edits one; unspecified fields stay unchanged, and `--clear system,num-ctx` resets fields. `anchor chat preset CONVERSATION_ID PRESET_ID` assigns it (omit the preset to reset).
+- **Decode rate.** `bench` shows `—` when an answer had fewer than 64 tokens. `classify` always does, since it stops at 32.
 - **Chat.** `anchor chat regenerate CONVERSATION_ID` replaces the newest reply. Chat and compare take `--file PATH` or `--stdin` for long prompts.
 
 ## Scripting
 
 - `--json` puts the result on stdout; progress and errors go to stderr. `--host` targets a non-default Ollama.
+- `OLLAMA_HOST` and `--host` follow Ollama's rules: port 11434 without a scheme, 80 with `http://`, 443 with `https://`.
+- Closing the pipe early, as in `anchor models catalog | head`, ends the command quietly.
 - Exit codes: **0** success, **1** operational failure, **2** bad arguments, **130** interrupted.
 - One-shot chat returns the conversation ID, model, cancellation state, response, thinking and stats. Compare returns both outcomes and exits nonzero if either fails. Interactive chat with `--json` needs a prompt, `--file` or `--stdin`.
 - **Deletes ask first.** `models rm`, `chat rm` and `storage clean` prompt on stdin, so a piped run without `--yes` declines (returning a `declined` result) instead of deleting.

@@ -1,6 +1,6 @@
 # Fit methodology
 
-**Verified against Ollama 0.40.15 (llama-server runner, llama.cpp `c406f4367e19`) · Updated November 19, 2026**
+**Verified against Ollama 0.40.15 (llama-server runner, llama.cpp `c406f4367e19`) · Updated December 25, 2026**
 
 Anchor tells you whether a model fits your Mac before you download or load it. This page covers how the verdict is computed, where each number comes from, how closely it matches what Ollama actually allocates, and where it can be wrong.
 
@@ -8,7 +8,8 @@ Anchor tells you whether a model fits your Mac before you download or load it. T
 
 - **One engine, every surface.** The catalog, library, pickers, inspector and `anchor fit` all use the same math. It lives in Rust (`crates/anchor-core/src/fit.rs`) with a TypeScript mirror (`apps/desktop/src/lib/kv.ts` + `fit.ts`) so the context selector recomputes instantly. Shared byte-valued fixtures keep the two identical.
 - **Memory needed = weights + KV cache + compute buffer + OS reserve**, compared with the Mac's unified memory.
-- **The KV cache is rebuilt layer by layer from the model's GGUF metadata.** It averages **1.9% error and never under-predicts** across 33 live checks on 11 models.
+- **The GPU gets less than that.** macOS recommends a limit on GPU memory. A model past it still runs, but partly on the CPU, which is much slower.
+- **The KV cache is rebuilt layer by layer from the model's GGUF metadata.** It averages **1.9% error and never under-predicted** in 33 live checks on 11 models, all on one Mac. That figure covers the KV cache only, not the whole estimate.
 - **Missing metadata falls back to a parameter-count estimate**, labeled as such (`~` in the app, `kv_source: "estimated"` in JSON).
 - **It is a load-time prediction.** Memory that grows during use (the prompt cache) and other apps' memory are out of scope.
 
@@ -26,9 +27,11 @@ flowchart LR
   CB --> T
   OS --> T
   T --> V{"Headroom =<br/>memory − total"}
-  V -->|"≥ 15% of memory"| F["Fits"]
-  V -->|"0 to 15%"| TI["Tight"]
   V -->|"below 0"| N["Won't fit"]
+  V -->|"0 or more"| G{"Weights + KV + compute<br/>over GPU limit − 1 GiB?"}
+  G -->|yes| P["Partly on CPU"]
+  G -->|"no, headroom under 15%"| TI["Tight"]
+  G -->|"no, headroom 15% or more"| F["Fits"]
 ```
 
 ## The verdict
@@ -42,12 +45,17 @@ flowchart LR
 
 `headroom = total memory − (weights + KV + compute buffer + OS reserve)`
 
+The tiers are checked in this order:
+
 | Tier | Condition |
 |---|---|
-| **Fits** | headroom ≥ 15% of total memory |
-| **Tight** | 0 ≤ headroom < 15% |
 | **Won't fit** | headroom < 0; the app shows the shortfall ("needs 4.2 GiB more") |
+| **Partly on CPU** | weights + KV + compute buffer > GPU limit − 1 GiB |
+| **Tight** | headroom < 15% of total memory |
+| **Fits** | headroom ≥ 15% of total memory |
 | **Unknown** | host memory or parameter count unknown; no guess is shown |
+
+**GPU limit.** Anchor reads Metal's `recommendedMaxWorkingSetSize`, the same figure Ollama starts from. A 16 GB M4 reports 11.84 GiB. llama.cpp keeps 1 GiB of it unused and moves layers to the CPU beyond that, so the budget on that Mac is 10.84 GiB. In JSON, `fits` is `true` only for Fits and Tight. When the limit can't be read, the verdict uses total memory alone.
 
 Memory figures use binary units (GiB = 1024³ bytes). Download sizes from ollama.com are decimal GB, as published.
 
@@ -56,8 +64,9 @@ Memory figures use binary units (GiB = 1024³ bytes). Download sizes from ollama
 ## Weights
 
 1. **Installed models** use the byte count Ollama reports (`/api/tags`). It already includes any vision projector and draft model in the manifest.
-2. **Library tags** use the published download size.
-3. **Otherwise** parameters × bits-per-weight: Q3_K_S 3.5, Q4_K_M 4.8, Q5_K_M 5.6, Q8_0 8.5. Unknown quants count as Q4_K_M, which is why a real size always wins.
+2. **Library tags** use the published download size. `anchor fit` reads the size of the weights from the registry manifest.
+3. **Catalog models** use the registry sizes stored in the catalog, in GiB.
+4. **Otherwise**, as with `anchor fit --quant`, parameters × bits-per-weight: Q3_K_S 3.5, Q4_K_M 4.8, Q5_K_M 5.6, Q8_0 8.5. Unknown quants count as Q4_K_M, which is why a real size always wins.
 
 ## KV cache
 
@@ -128,7 +137,7 @@ Ollama enables flash attention, so the part that grows with context is the atten
 | Model | Source | Cached |
 |---|---|---|
 | Installed | Ollama `/api/show` `model_info` | until re-pulled |
-| Library tag | Ranged read of the GGUF header from the registry (about 1 MB, never the weights) | per manifest digest |
+| Library tag | Ranged read of the GGUF header from the registry (about 1 MB, never the weights) | per manifest digest in the app; `anchor fit` reads it each time |
 | Catalog, not installed | `crates/anchor-core/profiles/models.json`, from `node tools/generate-arch.mjs` | in the repo |
 
 Keys are matched as `{architecture}.{suffix}` so a vision tower's `clip.vision.*` keys never leak in. Per-layer arrays are kept up to 4,096 entries. Ollama before 0.40 omits arrays from `/api/show`, so on older servers the hardcoded layouts apply and array-only hybrids fall back to the estimate (48–320 KiB per token, by parameter count).
@@ -171,6 +180,7 @@ Byte-exact references from these runs, plus rules taken from llama.cpp source, l
 
 ## Known limits
 
+- **Vision projectors.** llama.cpp keeps extra GPU memory free for models that read images, and Anchor leaves no room for it. A vision model close to the limit can read as fitting while part of it runs on the CPU.
 - **Vision/audio encoder compute** (101–665 MiB measured). llama-server reserves it at load as an allocator peak, with no closed form, and it grows with larger images. Not predicted.
 - **Draft model compute** (~140 MiB). No derived formula; not predicted.
 - **Prompt cache.** llama-server keeps past prompts in host RAM (up to 8 GiB by default), growing from zero during use. On a 16 GB Mac a long session can eat into the OS reserve.
@@ -205,6 +215,7 @@ KV_VERIFY_CONTEXTS=2048,4096 node --experimental-strip-types apps/desktop/src/li
 
 ## History
 
+- **December 25, 2026.** Verdicts account for the GPU memory limit, `anchor fit` works for any tag in the registry, and 38 catalog sizes were corrected.
 - **November 19, 2026 (v1.0.3).** Per-layer engine: window patterns and per-layer heads from GGUF arrays, hybrids and recurrent state, K-only MLA, MTP layers, 256-cell padding, llama.cpp's per-architecture layouts, draft models, Ollama's batch rule and its glm4moelite translation. Cached metadata is cleared on upgrade (schema 14) so installed models re-read it.
 - **October 2026.** Dense, MHA, full-cache MLA, Gemma sliding window and shared KV, verified on Ollama 0.32. Compute buffer corrected to the flash-attention mask term.
 
