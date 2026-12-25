@@ -109,13 +109,9 @@ export function StoragePage() {
           <span className="stat-sub">{rows.length} installed {rows.length === 1 ? "model" : "models"}</span>
         </div>
         <div>
-          <span className="stat-k">Unused model sizes</span>
+          <span className="stat-k">Not used in Anchor</span>
           <span className={`stat-v ${reclaimBytes > 0 ? "text-warn" : ""}`}>{sized(reclaimBytes)}</span>
-          <span className="stat-sub" title={staleRows.length > 0 ? `Not used in Anchor for ${STALE_DAYS}+ days` : undefined}>
-            {staleRows.length > 0
-              ? `${staleRows.length} not used for ${STALE_DAYS}+ days`
-              : "Everything's been used recently."}
-          </span>
+          <span className="stat-sub">{staleRows.length} {staleRows.length === 1 ? "model" : "models"} for {STALE_DAYS}+ days</span>
         </div>
         <div>
           <span className="stat-k">Dedupe savings</span>
@@ -167,7 +163,7 @@ export function StoragePage() {
                 className="ml-auto h-7 text-xs"
                 onClick={() => setSelected(Object.fromEntries(staleRows.map((r) => [r.model.id, true])))}
               >
-                Select stale ({staleRows.length})
+                Select not used ({staleRows.length})
               </GhostButton>
             )
           )}
@@ -207,8 +203,7 @@ export function StoragePage() {
                   />
                   <span className="flex min-w-0 items-baseline gap-2.5">
                     <span className="truncate text-[13px] font-medium text-fg">{model.name}</span>
-                    <span className="data truncate text-[11px] text-fg-subtle">{model.id}</span>
-                    {stale && <span className="shrink-0 text-[11px] text-warn">stale</span>}
+                    {model.id !== model.name && <span className="data truncate text-[11px] text-fg-subtle">{model.id}</span>}
                   </span>
                   <span className="data text-right text-[12px] text-fg-muted">
                     {formatBytes(model.size_bytes)}

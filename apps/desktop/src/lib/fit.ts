@@ -33,6 +33,12 @@ const GPU_RESERVE_GB = 1;
  */
 export const DEFAULT_CONTEXT = 4096;
 
+/** The context Ollama loads a model at when a client doesn't ask for one, by GPU memory (`server/routes.go`). */
+export function ollamaDefaultContext(gpuMemoryLimitBytes: number): number {
+  const gib = gpuMemoryLimitBytes / GIB;
+  return gib < 23 ? 4096 : gib < 47 ? 32768 : 262144;
+}
+
 /** Realistic context for the default fit check: the default, capped by the
  *  model's own maximum (some models advertise less than the default). */
 export function fitContext(maxContext: number): number {

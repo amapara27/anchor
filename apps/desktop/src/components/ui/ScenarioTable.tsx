@@ -35,7 +35,7 @@ export function ScenarioTable({ rows, onSelect }: { rows: ScenarioRow[]; onSelec
           <span className={cell + " text-right"}>Ctx</span>
           <span title="Request dispatch to first nonempty output, in milliseconds" className={cell + " text-right"}>TTFT ms</span>
           <span title="Runtime-reported prompt-processing rate; its window may include first-token work" className={cell + " text-right"}>Prefill</span>
-          <span title="Post-first-token decode rate; at least two generated tokens and a supported clock are required" className={cell + " text-right"}>Decode</span>
+          <span title="Post-first-token decode rate; at least 64 generated tokens and a supported clock are required" className={cell + " text-right"}>Decode</span>
           <span className={cell + " hidden truncate lg:block"}>relative reported rate</span>
         </div>
         {SCENARIOS_BY_COST.map((s) => {

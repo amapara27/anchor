@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { ArchMeta, LibraryEntry, LibraryModel } from "../types";
+import type { ArchMeta, HardwareProfile, LibraryEntry, LibraryModel } from "../types";
 import { useLibrary } from "../lib/useLibrary";
 import { useModels } from "../lib/useModels";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
@@ -399,7 +399,7 @@ function TagRow({
   downloads: ReturnType<typeof useModels>["downloads"];
   onPull: (id: string) => void;
   archFor: (tag: string) => ArchMeta | null;
-  hardware: { memory_bytes?: number | null; chip?: string | null } | null;
+  hardware: HardwareProfile | null;
   onResolve: (tag: string, digest: string) => void;
   resolving: Record<string, boolean>;
   onSelect: (m: LibraryModel) => void;
@@ -489,7 +489,7 @@ function TagPickerDialog({
   downloads: ReturnType<typeof useModels>["downloads"];
   onPull: (id: string) => void;
   archFor: (tag: string) => ArchMeta | null;
-  hardware: { memory_bytes?: number | null; chip?: string | null } | null;
+  hardware: HardwareProfile | null;
   onResolve: (tag: string, digest: string) => void;
   resolving: Record<string, boolean>;
   onSelect: (m: LibraryModel) => void;

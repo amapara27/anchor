@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import type { LibraryModel, ModelsTab } from "../types";
 import { useModels } from "../lib/useModels";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
@@ -42,9 +43,23 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
     }
   }, [selected?.id, tab]);
   const closeInspector = () => {
+    // WebKit doesn't focus a clicked button, so find the installed row by its pressed state.
+    const row = document.querySelector<HTMLElement>('.model-row[aria-pressed="true"]') ?? selectionTrigger.current;
     setSelected(null);
-    if (selectionTrigger.current?.isConnected) selectionTrigger.current.focus();
+    if (row?.isConnected) row.focus();
   };
+  const inspecting = selected != null && tab !== "compare";
+  useEffect(() => {
+    if (!inspecting) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !inspectorRef.current?.offsetParent) return;
+      // Capture runs before an open layer handles Escape, so it is still in the page to yield to.
+      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
+      closeInspector();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [inspecting]);
   const [pendingRemove, setPendingRemove] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [findMode, setFindMode] = useState<"discover" | "browse">("discover");
@@ -65,6 +80,7 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
     const v = measurements[m.id]?.ollama_version;
     return v && server?.version && v !== server.version ? v : null;
   };
+  const missing = server != null && server.local && !server.reachable && !server.installed;
   const rows = installed.filter(m => (!query || (m.name + " " + m.id).toLowerCase().includes(query.toLowerCase())) && (!fitsOnly || hintFor(m).tier === "ok"));
   const active = selected ? models.find(m => m.id === selected.id) ?? selected : null;
   const switchTab = (next: ModelsTab) => { setTab(next); onTabChange(next); setSelected(null); if (next === "compare") setCompared(true); };
@@ -75,14 +91,16 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
           <Meta k="On disk">{formatBytes(installed.reduce((sum,m) => sum + (m.size_bytes ?? 0),0))}</Meta>
           <Meta k="Machine">{profile?.chip ?? "Your Mac"}{profile?.memory_bytes ? " · " + formatBytes(profile.memory_bytes) : ""}</Meta>
         </>}
-        actions={tab !== "compare" && <>
+        actions={<>
           <label className="flex items-center gap-2 text-[13px] text-fg-muted">Context
             <select aria-label="Fit context" value={fitCtx} onChange={e => setFitContext(Number(e.target.value))} className="select-native data">
               {FIT_CONTEXTS.map(n => <option key={n} value={n}>{formatContext(n)}</option>)}
             </select>
           </label>
-          <PrimaryButton onClick={() => switchTab("discover")}><PlusIcon className="size-3.5" />Add model</PrimaryButton>
+          {tab !== "compare" && <PrimaryButton onClick={() => switchTab("discover")}><PlusIcon className="size-3.5" />Add model</PrimaryButton>}
         </>} />
+      {missing && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-hair p-3 text-sm"><span className="flex-1">Anchor needs Ollama to run models.</span>
+        <a href="https://ollama.com/download" onClick={e => { e.preventDefault(); void openUrl(e.currentTarget.href); }} className="text-accent-text underline underline-offset-4">Install Ollama</a></div>}
       <Tabs ariaLabel="Models view" value={tab === "browse" ? "discover" : tab} onChange={switchTab} items={[{key:"installed",label:"Installed",count:installed.length},{key:"discover",label:"Find"},{key:"compare",label:"Compare"}]} />
       <div className={"model-workspace " + (active && tab !== "compare" ? "has-inspector" : "")}><div className="model-content flex min-w-0 flex-col gap-5">
       {tab === "installed" && <div className="flex flex-wrap items-center gap-3">
@@ -90,16 +108,16 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
         <div className="button-group"><button aria-pressed={fitsOnly} onClick={() => setFitsOnly(v=>!v)}>Fits at {formatContext(fitCtx)}</button></div>
         <button aria-label="Refresh installed models" title="Refresh installed models" onClick={reload} className="flex size-8 items-center justify-center rounded-control border border-hair text-fg-muted transition-colors hover:border-hair2 hover:text-fg"><RefreshIcon className="size-3.5" /></button>
       </div>}
-      {(error || actionError) && <div role="alert" className="flex items-center gap-3 rounded-lg border border-hair p-3 text-sm"><span className="flex-1">{actionError ?? error}</span><button onClick={() => {setActionError(null); reload();}} className="text-accent-text">Retry</button></div>}
+      {(actionError || (error && !missing)) && <div role="alert" className="flex items-center gap-3 rounded-lg border border-hair p-3 text-sm"><span className="flex-1">{actionError ?? error}</span><button onClick={() => {setActionError(null); reload();}} className="text-accent-text">Retry</button></div>}
       {tab === "installed" && (loading ? <p role="status">Loading your models…</p> : installed.length === 0 ?
         <div className="py-12"><h2 className="text-lg font-medium">Choose your first local model</h2><PrimaryButton onClick={() => switchTab("discover")} className="mt-4">Find a model</PrimaryButton></div> :
         <div aria-label="Installed model list" className="model-table">
           <div className="model-columns model-table-header th" aria-hidden="true"><span>model</span><span>size</span><span>quant</span><span>fit @ {formatContext(fitCtx)}</span><span>decode</span><span /></div>
-          {rows.map(m => {const hint=hintFor(m); const stale=staleFor(m); return <button key={m.id} aria-label={"Inspect " + m.name} aria-pressed={active?.id === m.id} onClick={() => select(m.id)} className="model-columns model-row">
-            <span className="flex min-w-0 items-baseline gap-2.5"><span className="truncate text-[13px] font-medium">{m.name}</span><span className="data truncate text-[11px] text-fg-subtle">{m.id}</span></span>
-            <span className="data text-[12px] text-fg-muted">{formatBytes(m.size_bytes)}</span><span className="data text-[12px] text-fg-muted">{m.spec.quant}</span>
-            <span className={"flex items-center gap-1.5 text-[12px] " + hint.tone}><span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden />{hint.label}</span>
-            <span className="flex items-baseline gap-1.5 whitespace-nowrap text-fg-muted" title={hint.tps ? (hint.tps.source === "measured" ? stale ? `Measured on Ollama ${stale}; now ${server?.version}` : "Measured on this Mac" : "Estimated") : "Speed unknown"}><span className="data text-[12px] text-fg">{hint.tps ? hint.tpsLabel : "—"}</span><span className={"text-[11px] " + (stale ? "text-warn" : "text-fg-subtle")}>{hint.tps ? hint.tps.source === "measured" ? stale ? "stale" : "measured" : "est." : ""}</span></span>
+          {rows.map(m => {const hint=hintFor(m); const stale=staleFor(m); const cell=(name: string) => `model-${name}-${m.id}`; return <button key={m.id} aria-label={"Inspect " + m.name} aria-describedby={["size","fit","speed"].map(cell).join(" ")} aria-pressed={active?.id === m.id} onClick={() => select(m.id)} className="model-columns model-row">
+            <span className="flex min-w-0 items-baseline gap-2.5"><span className="truncate text-[13px] font-medium">{m.name}</span>{m.id !== m.name && <span className="data truncate text-[11px] text-fg-subtle">{m.id}</span>}</span>
+            <span id={cell("size")} className="data text-[12px] text-fg-muted">{formatBytes(m.size_bytes)}</span><span className="data text-[12px] text-fg-muted">{m.spec.quant}</span>
+            <span id={cell("fit")} className={"flex items-center gap-1.5 text-[12px] " + hint.tone}><span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden />{hint.label}</span>
+            <span id={cell("speed")} className="flex items-baseline gap-1.5 whitespace-nowrap text-fg-muted" title={hint.tps ? (hint.tps.source === "measured" ? stale ? `Measured on Ollama ${stale}; now ${server?.version}` : "Measured on this Mac" : "Estimated") : "Speed unknown"}><span className="data text-[12px] text-fg">{hint.tps ? hint.tpsLabel : "—"}</span><span className={"text-[11px] " + (stale ? "text-warn" : "text-fg-subtle")}>{hint.tps ? hint.tps.source === "measured" ? stale ? "stale" : "measured" : "est." : ""}</span></span>
             <ChevronRightIcon className="size-3.5 text-fg-subtle" />
           </button>})}
           {rows.length === 0 && <p className="border-t border-hair px-4 py-8 text-sm text-fg-muted">No models match these filters.</p>}
@@ -113,7 +131,7 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
       {active && tab !== "compare" && <section ref={inspectorRef} tabIndex={-1} aria-label="Model inspector" className="model-inspector">
         <ModelDetailAside key={active.id} onClose={closeInspector} model={active} context={fitCtx} measured={measurements[active.id]}
           ollamaVersion={server?.version ?? null} host={server?.host || "http://localhost:11434"} hostLocal={server?.local ?? true}
-          onSelectTag={setSelected} download={downloads[active.id]} totalMemoryBytes={profile?.memory_bytes ?? null} chip={profile?.chip ?? null}
+          onSelectTag={setSelected} download={downloads[active.id]} hardware={profile}
           onDownload={() => startDownload(active.id)} onRemove={() => setPendingRemove(true)}
           onOpenInChat={context => onTry(active.id, context).catch(e=>{setActionError(String(e));})} onBenchmark={() => onBenchmark(active.id)} />
       </section>}
