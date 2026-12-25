@@ -8,11 +8,11 @@ use anchor_core::fit::{self, FitResult, FitTier, KvSource};
 use anchor_core::{ArchMeta, HardwareProfile, Model};
 use clap::Args as ClapArgs;
 
-use crate::{fmt_gib, hardware, print_json, registry};
+use crate::{fmt_gib, fmt_params, hardware, print_json, registry};
 
 #[derive(ClapArgs)]
 pub struct Args {
-    /// An installed model or a catalog id, e.g. `llama3.2:1b`.
+    /// Any Ollama model, installed or not, e.g. `llama3.2:1b`.
     pub model: String,
     /// Context length to size at. Defaults to Ollama's own load default (4096),
     /// capped by the model's maximum.
@@ -61,40 +61,43 @@ pub struct Breakdown {
 }
 
 /// Finds a model: installed first (real on-disk size and its own GGUF header),
-/// then the curated catalog (which ships architecture metadata for models that
-/// aren't installed yet, so an uninstalled model still gets exact KV math).
+/// then the curated catalog (which ships sizes and architecture metadata, so it
+/// works offline), then the tag's metadata in Ollama's registry.
 async fn resolve(id: &str) -> Result<Subject, String> {
     let registry = registry()?;
+    let latest = format!("{id}:latest");
+    let named = |name: &str| name == id || name == latest;
     // Cheap path first: whatever the app last synced. Only if that misses — or
     // the hit has no architecture metadata (failed enrichment, or a cache purged
     // by a migration) — do we talk to Ollama. A down server is not an error here,
     // it just means we fall through to the cache or catalog.
     let mut cached = registry.cached_models().unwrap_or_default();
-    if !cached.iter().any(|m| (m.id == id || m.name == id) && m.arch.is_some()) {
+    if !cached.iter().any(|m| (named(&m.id) || named(&m.name)) && m.arch.is_some()) {
         if let Ok(fresh) = registry.sync().await {
             cached = fresh;
         }
     }
-    if let Some(model) = cached.iter().find(|m| m.id == id || m.name == id) {
+    if let Some(model) = cached.iter().find(|m| named(&m.id) || named(&m.name)) {
         return Ok(from_installed(model));
     }
 
     let profiles = anchor_core::catalog::load_profiles().map_err(|e| e.to_string())?;
-    if let Some(p) = profiles.iter().find(|p| p.id == id) {
+    if let Some(p) = profiles.iter().find(|p| named(&p.id)) {
         return Ok(Subject {
             id: p.id.clone(),
             params_b: p.params_b as f64,
             quant: p.quant.clone(),
             max_context: p.context_tokens,
             arch: p.arch.clone(),
-            size_bytes: None,
+            size_bytes: Some((p.download_gb as f64 * (1u64 << 30) as f64) as u64),
             origin: "catalog (not installed)",
         });
     }
-    Err(format!(
-        "{id} isn't installed and isn't in the catalog — \
-         `anchor models pull {id}` first, or `anchor models browse` to find it"
-    ))
+    let model = anchor_hub::gguf::fetch_model(id).await.map_err(|e| match e {
+        anchor_hub::Error::Work(message) => message,
+        e => format!("couldn't read {id} from the Ollama registry: {e}"),
+    })?;
+    Ok(Subject { origin: "Ollama registry (not installed)", ..from_installed(&model) })
 }
 
 fn from_installed(model: &Model) -> Subject {
@@ -166,8 +169,8 @@ fn print(subject: &Subject, b: &Breakdown) {
         None => "no architecture metadata".to_string(),
     };
     println!(
-        "{}   {}   {}B   {arch_line}",
-        subject.id, subject.quant, subject.params_b
+        "{}   {}   {}   {arch_line}",
+        subject.id, subject.quant, fmt_params(subject.params_b)
     );
     println!();
     let d = &b.result.breakdown;

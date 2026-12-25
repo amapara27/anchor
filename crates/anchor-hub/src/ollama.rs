@@ -55,13 +55,11 @@ pub async fn version(host: &str) -> Result<String> {
         #[serde(default)]
         version: String,
     }
-    let resp: VersionResponse = request_client()?
+    let resp = request_client()?
         .get(format!("{host}/api/version"))
         .send()
-        .await?
-        .error_for_status()?
-        .json()
         .await?;
+    let resp: VersionResponse = checked(resp).await?.json().await?;
     Ok(resp.version)
 }
 
@@ -82,13 +80,11 @@ pub async fn format_of(host: &str, id: &str) -> Result<Option<String>> {
 
 async fn local_tags(host: &str) -> Result<Vec<TagEntry>> {
     let url = format!("{host}/api/tags");
-    let resp: TagsResponse = request_client()?
+    let resp = request_client()?
         .get(&url)
         .send()
-        .await?
-        .error_for_status()?
-        .json()
         .await?;
+    let resp: TagsResponse = checked(resp).await?.json().await?;
     Ok(resp.models.into_iter().filter(TagEntry::is_local).collect())
 }
 
@@ -101,6 +97,19 @@ fn request_client() -> Result<reqwest::Client> {
     Ok(client_builder()
         .timeout(REQUEST_TIMEOUT)
         .build()?)
+}
+
+/// Turns a non-2xx reply into an error, in Ollama's own words when it sends them.
+pub(crate) async fn checked(resp: reqwest::Response) -> Result<reqwest::Response> {
+    #[derive(Deserialize)]
+    struct Refusal {
+        error: String,
+    }
+    let Err(status) = resp.error_for_status_ref() else { return Ok(resp) };
+    match resp.json::<Refusal>().await {
+        Ok(refusal) if !refusal.error.is_empty() => Err(Error::Ollama(refusal.error)),
+        _ => Err(status.into()),
+    }
 }
 
 /// Response shape of `GET /api/tags`.
@@ -141,12 +150,12 @@ pub(crate) fn is_cloud_tag(tag: &str) -> bool {
     tag == "cloud" || tag.ends_with("-cloud")
 }
 
-fn is_cloud_name(id: &str) -> bool {
+pub(crate) fn is_cloud_name(id: &str) -> bool {
     id.rsplit('/').next().and_then(|name| name.rsplit_once(':'))
         .is_some_and(|(_, tag)| is_cloud_tag(tag))
 }
 
-fn reject_cloud() -> Error {
+pub(crate) fn reject_cloud() -> Error {
     Error::Ollama("Anchor only supports local Ollama models; choose a model with local weights".into())
 }
 
@@ -464,13 +473,11 @@ fn as_flag(v: &serde_json::Value) -> Option<bool> {
 /// Lists every model installed in the local Ollama server.
 pub async fn list_local_models(host: &str) -> Result<Vec<Model>> {
     let url = format!("{host}/api/tags");
-    let resp: TagsResponse = request_client()?
+    let resp = request_client()?
         .get(&url)
         .send()
-        .await?
-        .error_for_status()?
-        .json()
         .await?;
+    let resp: TagsResponse = checked(resp).await?.json().await?;
     Ok(resp.models.into_iter().filter(TagEntry::is_local).map(tag_to_model).collect())
 }
 
@@ -481,7 +488,7 @@ async fn require_local_model(host: &str, id: &str, cancel: &std::sync::atomic::A
     }
     let request = request_client()?.post(format!("{host}/api/show"))
         .json(&serde_json::json!({ "name": id }));
-    let model: ShowResponse = send_cancellable(request, cancel).await?.error_for_status()?.json().await?;
+    let model: ShowResponse = checked(send_cancellable(request, cancel).await?).await?.json().await?;
     if !model.remote_model.is_empty() || !model.remote_host.is_empty() {
         return Err(reject_cloud());
     }
@@ -501,14 +508,12 @@ async fn require_local_model(host: &str, id: &str, cancel: &std::sync::atomic::A
 /// enrichment, never required.
 pub async fn show_details(host: &str, id: &str) -> Result<ShowDetails> {
     let url = format!("{host}/api/show");
-    let resp: ShowResponse = request_client()?
+    let resp = request_client()?
         .post(&url)
         .json(&serde_json::json!({ "name": id }))
         .send()
-        .await?
-        .error_for_status()?
-        .json()
         .await?;
+    let resp: ShowResponse = checked(resp).await?.json().await?;
 
     let mut details = details_from_info(&resp.model_info);
     details.arch.draft_num_predict = resp.parameters.as_deref().and_then(|p| parameter_u64(p, "draft_num_predict"));
@@ -700,9 +705,10 @@ where
         client.post(&url).json(&serde_json::json!({ "name": id, "stream": true })),
         cancel,
     )
-    .await?
-    .error_for_status()?;
+    .await?;
+    let resp = checked(resp).await?;
 
+    let mut finished = false;
     for_each_ndjson_line(resp.bytes_stream(), MAX_PULL_LINE_BYTES, cancel, |line| {
         if let Ok(event) = serde_json::from_slice::<PullProgress>(line) {
             // Ollama reports failures as a `{"error": ...}` frame on an
@@ -710,11 +716,17 @@ where
             if let Some(err) = &event.error {
                 return Err(Error::Ollama(err.clone()));
             }
+            finished |= event.status == "success";
             on_progress(event);
         }
         Ok(())
     })
-    .await
+    .await?;
+    // A dropped connection also just ends the stream.
+    if !finished {
+        return Err(Error::Ollama(format!("the download of {id} stopped before it finished; try again")));
+    }
+    Ok(())
 }
 
 /// Runs a streaming generation, invoking `on_token` for each non-empty response
@@ -792,9 +804,7 @@ where F: FnMut(&str) + Send {
     let started = std::time::Instant::now();
     if let Some(events) = events.as_deref_mut() { events.push(RawEvent { at_ns: 0, kind: EventKind::Dispatch }); }
     let outcome = async {
-        let resp = send_cancellable(client.post(&url).json(&body), cancel)
-            .await?
-            .error_for_status()?;
+        let resp = checked(send_cancellable(client.post(&url).json(&body), cancel).await?).await?;
 
         let mut text = String::new();
         // Reasoning text, kept only as a fallback for a model that thinks anyway.
@@ -1010,7 +1020,7 @@ where
 
     let started = std::time::Instant::now();
     let resp = match send_cancellable(client.post(&url).json(&chat_body(req)), cancel).await {
-        Ok(resp) => resp.error_for_status()?,
+        Ok(resp) => checked(resp).await?,
         // Stopped while the model was loading: an empty turn, not a failure —
         // the caller decides that nothing generated means nothing to store.
         Err(Error::Cancelled) => {
@@ -1070,12 +1080,12 @@ where
 /// Removes a model from the local Ollama server via `DELETE /api/delete`.
 pub async fn delete(host: &str, id: &str) -> Result<()> {
     let url = format!("{host}/api/delete");
-    request_client()?
+    let resp = request_client()?
         .delete(&url)
         .json(&serde_json::json!({ "name": id }))
         .send()
-        .await?
-        .error_for_status()?;
+        .await?;
+    checked(resp).await?;
     Ok(())
 }
 

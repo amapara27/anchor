@@ -540,7 +540,7 @@ fn catalog(runtime: Runtime, filter: Option<&str>, json: bool) -> Result<(), Str
             return print_json(&models);
         }
         for m in models {
-            println!("{}  {}B  {}", m.id, m.params_b, m.quant);
+            println!("{}  {}  {}", m.id, crate::fmt_params(m.params_b as f64), m.quant);
         }
     }
     Ok(())

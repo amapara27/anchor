@@ -12,6 +12,7 @@
 //! reader already used for installed models — consumes it unchanged. One
 //! extraction, two transports.
 
+use anchor_core::{ArchMeta, Model, ModelStatus};
 use serde_json::{Map, Number, Value};
 
 use crate::{Error, Result};
@@ -170,6 +171,16 @@ fn split_tag(tag: &str) -> (&str, &str) {
     }
 }
 
+/// Where one model's manifests and blobs live. `user/model` sits beside `library`.
+fn repository(name: &str) -> String {
+    #[cfg(feature = "e2e")]
+    if let Ok(base) = std::env::var("ANCHOR_E2E_REGISTRY_URL") {
+        return format!("{base}/{name}");
+    }
+    let base = if name.contains('/') { REGISTRY.trim_end_matches("/library") } else { REGISTRY };
+    format!("{base}/{name}")
+}
+
 fn client() -> Result<reqwest::Client> {
     reqwest::Client::builder()
         .timeout(FETCH_TIMEOUT)
@@ -190,16 +201,19 @@ async fn read_prefix(mut response: reqwest::Response, limit: usize) -> Result<Ve
     Ok(bytes)
 }
 
-/// A tag's model and (optional) speculative draft layer digests — the GGUFs
-/// themselves, not the template or licence layers that share the manifest.
-async fn layer_digests(client: &reqwest::Client, name: &str, tag: &str) -> Result<(String, Option<String>, Option<String>)> {
-    let url = format!("{REGISTRY}/{name}/manifests/{tag}");
+/// A tag's manifest and the digest of its model layer — the GGUF itself, not
+/// the template or licence layers that share the manifest.
+async fn fetch_manifest(client: &reqwest::Client, name: &str, tag: &str) -> Result<(Value, String)> {
+    let url = format!("{}/manifests/{tag}", repository(name));
     let res = client
         .get(&url)
         .header(reqwest::header::ACCEPT, MANIFEST_ACCEPT)
         .send()
         .await
         .map_err(|e| Error::Http(e.to_string()))?;
+    if res.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(Error::Work(format!("{name}:{tag} was not found in the Ollama registry")));
+    }
     if !res.status().is_success() {
         return Err(Error::Http(format!("manifest {} for {name}:{tag}", res.status())));
     }
@@ -210,16 +224,15 @@ async fn layer_digests(client: &reqwest::Client, name: &str, tag: &str) -> Resul
     let manifest: Value = serde_json::from_slice(&bytes)?;
     let model = layer_digest(&manifest, MODEL_MEDIA_TYPE)
         .ok_or_else(|| Error::Ollama(format!("no model layer in manifest for {name}:{tag}")))?;
-    Ok((model, layer_digest(&manifest, DRAFT_MEDIA_TYPE), layer_digest(&manifest, PARAMS_MEDIA_TYPE)))
+    Ok((manifest, model))
+}
+
+fn layer<'a>(manifest: &'a Value, media_type: &str) -> Option<&'a Value> {
+    manifest["layers"].as_array()?.iter().find(|l| l["mediaType"] == media_type)
 }
 
 fn layer_digest(manifest: &Value, media_type: &str) -> Option<String> {
-    manifest["layers"]
-        .as_array()?
-        .iter()
-        .find(|l| l["mediaType"] == media_type)?["digest"]
-        .as_str()
-        .map(str::to_owned)
+    layer(manifest, media_type)?["digest"].as_str().map(str::to_owned)
 }
 
 /// What the registry says about a tag, without downloading its weights.
@@ -232,6 +245,16 @@ pub struct RegistryInfo {
     pub draft_num_predict: Option<u64>,
 }
 
+impl RegistryInfo {
+    /// The fields KV sizing needs, drafter included. `None` when the header has none.
+    pub(crate) fn arch(self) -> Option<ArchMeta> {
+        let mut arch = crate::ollama::details_from_info(&self.info).arch;
+        arch.draft = crate::draft_arch(self.draft);
+        arch.draft_num_predict = self.draft_num_predict;
+        (!arch.is_empty()).then_some(arch)
+    }
+}
+
 /// Reads `tag`'s GGUF metadata from the registry, plus its drafter's.
 ///
 /// Grows the ranged read until the header parses, so a model whose architecture
@@ -239,16 +262,52 @@ pub struct RegistryInfo {
 pub async fn fetch_model_info(tag: &str) -> Result<RegistryInfo> {
     let (name, version) = split_tag(tag);
     let client = client()?;
-    let (model, draft, params) = layer_digests(&client, name, version).await?;
-    let info = fetch_header(&client, name, &model, tag).await?;
-    let Some(draft) = draft else {
+    let (manifest, model) = fetch_manifest(&client, name, version).await?;
+    read_info(&client, name, tag, &manifest, &model).await
+}
+
+/// A tag that isn't installed, described the way an installed one is. Reads the
+/// manifest, its config and the GGUF header, never the weights.
+pub async fn fetch_model(tag: &str) -> Result<Model> {
+    if crate::ollama::is_cloud_name(tag) {
+        return Err(crate::ollama::reject_cloud());
+    }
+    let (name, version) = split_tag(tag);
+    let client = client()?;
+    let (manifest, digest) = fetch_manifest(&client, name, version).await?;
+    let info = read_info(&client, name, tag, &manifest, &digest).await?;
+    // Without the config the caller still has the size and the tag's own label.
+    let config = match manifest["config"]["digest"].as_str() {
+        Some(digest) => fetch_json(&client, name, digest).await.unwrap_or_default(),
+        None => Value::Null,
+    };
+    let label = |key: &str| config[key].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+    let details = crate::ollama::details_from_info(&info.info);
+    Ok(Model {
+        id: format!("{name}:{version}"),
+        name: format!("{name}:{version}"),
+        family: label("model_family").unwrap_or_default(),
+        size_bytes: layer(&manifest, MODEL_MEDIA_TYPE).and_then(|l| l["size"].as_u64()),
+        status: ModelStatus::Available,
+        parameter_size: label("model_type"),
+        quantization: label("file_type"),
+        context_tokens: details.context_tokens,
+        modified_at: None,
+        publisher: details.publisher,
+        arch: info.arch(),
+    })
+}
+
+async fn read_info(client: &reqwest::Client, name: &str, tag: &str, manifest: &Value, model: &str) -> Result<RegistryInfo> {
+    let info = fetch_header(client, name, model, tag).await?;
+    let Some(draft) = layer_digest(manifest, DRAFT_MEDIA_TYPE) else {
         return Ok(RegistryInfo { info, draft: None, draft_num_predict: None });
     };
-    let draft = Some(fetch_header(&client, name, &draft, tag).await?);
+    let draft = Some(fetch_header(client, name, &draft, tag).await?);
     // The params layer is a small JSON object of default options; missing or
     // unreadable means Ollama's own default applies.
-    let draft_num_predict = match params {
-        Some(digest) => fetch_json(&client, name, &digest).await.ok().and_then(|p| p["draft_num_predict"].as_u64()),
+    let draft_num_predict = match layer_digest(manifest, PARAMS_MEDIA_TYPE) {
+        Some(digest) => fetch_json(client, name, &digest).await.ok().and_then(|p| p["draft_num_predict"].as_u64()),
         None => None,
     };
     Ok(RegistryInfo { info, draft, draft_num_predict })
@@ -256,22 +315,22 @@ pub async fn fetch_model_info(tag: &str) -> Result<RegistryInfo> {
 
 async fn fetch_json(client: &reqwest::Client, name: &str, digest: &str) -> Result<Value> {
     let res = client
-        .get(format!("{REGISTRY}/{name}/blobs/{digest}"))
+        .get(format!("{}/blobs/{digest}", repository(name)))
         .send()
         .await
         .map_err(|e| Error::Http(e.to_string()))?;
     if !res.status().is_success() {
-        return Err(Error::Http(format!("params blob {}", res.status())));
+        return Err(Error::Http(format!("blob {} for {name}", res.status())));
     }
     let bytes = read_prefix(res, MAX_MANIFEST + 1).await?;
     if bytes.len() > MAX_MANIFEST {
-        return Err(Error::Http("params blob too large".into()));
+        return Err(Error::Http(format!("blob too large for {name}")));
     }
     Ok(serde_json::from_slice(&bytes)?)
 }
 
 async fn fetch_header(client: &reqwest::Client, name: &str, digest: &str, tag: &str) -> Result<Map<String, Value>> {
-    let url = format!("{REGISTRY}/{name}/blobs/{digest}");
+    let url = format!("{}/blobs/{digest}", repository(name));
     let mut size = FIRST_CHUNK;
     while size <= MAX_CHUNK {
         let res = client

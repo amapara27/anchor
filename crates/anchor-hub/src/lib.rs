@@ -95,27 +95,37 @@ pub fn ollama_host() -> String {
 
 /// Resolves the Ollama host from `OLLAMA_HOST`, falling back to [`DEFAULT_HOST`].
 ///
-/// Matches the `ollama` CLI: the value may be a full URL (`http://host:port`) or
-/// a bare `host:port`, in which case `http://` is prepended. An empty/unset var
-/// yields the default.
+/// An empty/unset var yields the default.
 fn host_from_env() -> String {
     normalize_host(std::env::var("OLLAMA_HOST").ok().as_deref())
 }
 
 /// Normalises a raw `OLLAMA_HOST` value into a base URL (pure; see
-/// [`host_from_env`]). `None`/empty → [`DEFAULT_HOST`]; a bare `host:port` gets
-/// an `http://` scheme; an already-qualified URL is passed through.
+/// [`host_from_env`]) by Ollama's own rules: the port defaults to 11434 without
+/// a scheme, 80 with `http://` and 443 with `https://`, also when it is invalid.
 fn normalize_host(raw: Option<&str>) -> String {
-    match raw.map(str::trim) {
-        Some(v) if !v.is_empty() => {
-            if v.contains("://") {
-                v.to_string()
-            } else {
-                format!("http://{v}")
-            }
-        }
-        _ => DEFAULT_HOST.to_string(),
+    let raw = raw.unwrap_or_default().trim().trim_matches(['"', '\'']);
+    if raw.is_empty() {
+        return DEFAULT_HOST.to_string();
     }
+    let (scheme, rest, default_port) = match raw.split_once("://") {
+        None => ("http", raw, 11434),
+        Some(("https", rest)) => ("https", rest, 443),
+        Some((scheme, rest)) => (scheme, rest, 80),
+    };
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let (user, address) = authority.split_at(authority.rfind('@').map_or(0, |i| i + 1));
+    let (host, port) = match address.rsplit_once(':') {
+        // An unbracketed IPv6 address is all host.
+        Some((h, p)) if !h.contains(':') || h.ends_with(']') => (h, p.parse::<u16>().unwrap_or(default_port)),
+        _ => (address, default_port),
+    };
+    let host = match host {
+        "" => "127.0.0.1".to_string(),
+        h if h.contains(':') && !h.starts_with('[') => format!("[{h}]"),
+        h => h.to_string(),
+    };
+    format!("{scheme}://{user}{host}:{port}{}", path.trim_end_matches('/'))
 }
 
 /// Whether a base URL resolves to this machine.
@@ -512,11 +522,7 @@ impl Registry {
         }
         // A failed *fetch* is transient (offline, rate limit) and must not be
         // cached — only a successful read that yielded nothing usable is.
-        let registry = gguf::fetch_model_info(tag).await?;
-        let mut arch = ollama::details_from_info(&registry.info).arch;
-        arch.draft = draft_arch(registry.draft);
-        arch.draft_num_predict = registry.draft_num_predict;
-        let arch = (!arch.is_empty()).then_some(arch);
+        let arch = gguf::fetch_model_info(tag).await?.arch();
         db::write_tag_arch(&self.connect()?, tag, digest, arch.as_ref(), now_ms)?;
         Ok(arch)
     }

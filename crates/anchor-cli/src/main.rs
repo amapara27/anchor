@@ -14,6 +14,24 @@ use anchor_hub::server::{self, EnsureOutcome};
 use anchor_hub::Registry;
 use clap::{Parser, Subcommand, ValueEnum};
 
+// std's versions panic when the reader goes away, as in `anchor models catalog | head`.
+macro_rules! print {
+    ($($arg:tt)*) => { $crate::write_stdout(format_args!($($arg)*)) };
+}
+macro_rules! println {
+    () => { print!("\n") };
+    ($($arg:tt)*) => { $crate::write_stdout(format_args!("{}\n", format_args!($($arg)*))) };
+}
+
+pub fn write_stdout(text: std::fmt::Arguments) {
+    if let Err(e) = std::io::stdout().write_fmt(text) {
+        if e.kind() == std::io::ErrorKind::BrokenPipe {
+            std::process::exit(0);
+        }
+        panic!("failed printing to stdout: {e}");
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, ValueEnum)]
 pub enum Runtime {
     #[default]
@@ -304,6 +322,11 @@ pub fn fmt_bytes(bytes: u64) -> String {
 
 pub fn fmt_gib(gb: f64) -> String {
     format!("{gb:.2} GiB")
+}
+
+/// `4.2B`, `8B`: at most two decimals, without trailing zeros.
+pub fn fmt_params(billions: f64) -> String {
+    format!("{}B", (billions * 100.0).round() / 100.0)
 }
 
 /// Decode throughput from a finished generation. Ollama reports counts and

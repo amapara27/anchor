@@ -135,7 +135,7 @@ async fn request(base: &str, route: &str, body: Option<&Value>) -> Result<Value>
     let client = reqwest::Client::builder().timeout(Duration::from_secs(timeout)).build()?;
     let url = format!("{base}{route}");
     let response = match body { Some(body) => client.post(url).json(body).send().await?, None => client.get(url).send().await? };
-    Ok(response.error_for_status()?.json().await?)
+    Ok(ollama::checked(response).await?.json().await?)
 }
 
 fn server_identity(host: &str) -> (Option<u32>, Option<Fingerprint>) {

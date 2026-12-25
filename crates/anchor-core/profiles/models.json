@@ -7,7 +7,7 @@
     "params_b": 8,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 4.7,
+    "download_gb": 4.5828,
     "blurb": "Well-rounded general-purpose model with a long context window.",
     "use_cases": [
       "General chat",
@@ -53,7 +53,7 @@
     "params_b": 3,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 2,
+    "download_gb": 1.8807,
     "blurb": "Compact and fast — a good default on memory-constrained machines.",
     "use_cases": [
       "Low memory",
@@ -99,7 +99,7 @@
     "params_b": 1,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 1.3,
+    "download_gb": 1.2304,
     "blurb": "Tiny model for edge and ultra-low-latency use.",
     "use_cases": [
       "Edge",
@@ -145,7 +145,7 @@
     "params_b": 70,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 43,
+    "download_gb": 39.6002,
     "blurb": "Frontier-class open model rivaling much larger systems.",
     "use_cases": [
       "Complex reasoning",
@@ -192,7 +192,7 @@
     "params_b": 7,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 4.7,
+    "download_gb": 4.3615,
     "blurb": "Strong, efficient all-rounder with excellent multilingual support.",
     "use_cases": [
       "Multilingual",
@@ -238,7 +238,7 @@
     "params_b": 14,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 9,
+    "download_gb": 8.3708,
     "blurb": "Strong multilingual and reasoning performance for its size.",
     "use_cases": [
       "Reasoning",
@@ -285,7 +285,7 @@
     "params_b": 32,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 20,
+    "download_gb": 18.488,
     "blurb": "High-quality reasoning approaching larger frontier models.",
     "use_cases": [
       "Complex reasoning",
@@ -332,7 +332,7 @@
     "params_b": 7,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 4.7,
+    "download_gb": 4.3615,
     "blurb": "Code-specialized model tuned for completion and review.",
     "use_cases": [
       "Coding",
@@ -378,7 +378,7 @@
     "params_b": 32,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 20,
+    "download_gb": 18.488,
     "blurb": "Top-tier open coding model for serious development work.",
     "use_cases": [
       "Coding",
@@ -424,7 +424,7 @@
     "params_b": 7,
     "context_tokens": 32768,
     "quant": "Q4_K_M",
-    "download_gb": 4.1,
+    "download_gb": 4.0725,
     "blurb": "Fast, capable workhorse that punches above its weight.",
     "use_cases": [
       "Fast chat",
@@ -470,7 +470,7 @@
     "params_b": 12,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 7.1,
+    "download_gb": 6.586,
     "blurb": "12B model with a long context and strong tool use.",
     "use_cases": [
       "Long context",
@@ -516,7 +516,7 @@
     "params_b": 47,
     "context_tokens": 32768,
     "quant": "Q4_K_M",
-    "download_gb": 26,
+    "download_gb": 24.6275,
     "blurb": "Sparse mixture-of-experts; high quality but memory-hungry.",
     "use_cases": [
       "Reasoning",
@@ -563,7 +563,7 @@
     "params_b": 3.8,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 2.2,
+    "download_gb": 2.0267,
     "blurb": "Small model with surprisingly strong reasoning for its footprint.",
     "use_cases": [
       "Low memory",
@@ -610,7 +610,7 @@
     "params_b": 14,
     "context_tokens": 16384,
     "quant": "Q4_K_M",
-    "download_gb": 9.1,
+    "download_gb": 8.4314,
     "blurb": "Reasoning-focused 14B that excels at math and logic.",
     "use_cases": [
       "Math",
@@ -657,7 +657,7 @@
     "params_b": 2,
     "context_tokens": 8192,
     "quant": "Q4_K_M",
-    "download_gb": 1.6,
+    "download_gb": 1.5176,
     "blurb": "Tiny, efficient open model from Google's Gemini lineage.",
     "use_cases": [
       "Low memory",
@@ -703,7 +703,7 @@
     "params_b": 9,
     "context_tokens": 8192,
     "quant": "Q4_K_M",
-    "download_gb": 5.4,
+    "download_gb": 5.0693,
     "blurb": "Balanced open model from the Gemini research lineage.",
     "use_cases": [
       "General chat",
@@ -749,7 +749,7 @@
     "params_b": 27,
     "context_tokens": 8192,
     "quant": "Q4_K_M",
-    "download_gb": 16,
+    "download_gb": 14.5551,
     "blurb": "Larger Gemma for higher-quality writing and reasoning.",
     "use_cases": [
       "Writing",
@@ -796,7 +796,7 @@
     "params_b": 7,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 4.7,
+    "download_gb": 4.3615,
     "blurb": "Reasoning-focused distill that shows its chain of thought.",
     "use_cases": [
       "Reasoning",
@@ -843,7 +843,7 @@
     "params_b": 14,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 9,
+    "download_gb": 8.3708,
     "blurb": "Stronger reasoning distill for harder problems.",
     "use_cases": [
       "Reasoning",
@@ -890,7 +890,7 @@
     "params_b": 32,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 20,
+    "download_gb": 18.488,
     "blurb": "High-end reasoning distill approaching frontier problem-solving.",
     "use_cases": [
       "Complex reasoning",
@@ -937,7 +937,7 @@
     "params_b": 16,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 8.9,
+    "download_gb": 8.2935,
     "blurb": "Mixture-of-experts coder with broad language coverage.",
     "use_cases": [
       "Coding",
@@ -983,7 +983,7 @@
     "params_b": 13,
     "context_tokens": 16384,
     "quant": "Q4_K_M",
-    "download_gb": 7.4,
+    "download_gb": 6.8601,
     "blurb": "Llama-based code model for generation and infilling.",
     "use_cases": [
       "Coding",
@@ -1029,7 +1029,7 @@
     "params_b": 7,
     "context_tokens": 8192,
     "quant": "Q4_K_M",
-    "download_gb": 5,
+    "download_gb": 4.6677,
     "blurb": "Google's code model for completion and generation.",
     "use_cases": [
       "Coding",
@@ -1075,7 +1075,7 @@
     "params_b": 7,
     "context_tokens": 16384,
     "quant": "Q4_K_M",
-    "download_gb": 4,
+    "download_gb": 3.7652,
     "blurb": "Open code model trained on a broad permissive corpus.",
     "use_cases": [
       "Coding",
@@ -1121,7 +1121,7 @@
     "params_b": 7,
     "context_tokens": 4096,
     "quant": "Q4_K_M",
-    "download_gb": 4.7,
+    "download_gb": 4.4083,
     "blurb": "Multimodal model that understands images and text.",
     "use_cases": [
       "Image understanding",
@@ -1167,7 +1167,7 @@
     "params_b": 13,
     "context_tokens": 4096,
     "quant": "Q4_K_M",
-    "download_gb": 8,
+    "download_gb": 7.4611,
     "blurb": "Larger multimodal model for richer image understanding.",
     "use_cases": [
       "Image understanding",
@@ -1213,7 +1213,7 @@
     "params_b": 11,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 7.9,
+    "download_gb": 7.2798,
     "blurb": "Meta's multimodal model for image reasoning and OCR-like tasks.",
     "use_cases": [
       "Image reasoning",
@@ -1259,7 +1259,7 @@
     "params_b": 35,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 20,
+    "download_gb": 17.4339,
     "blurb": "Built for retrieval-augmented generation and tool use.",
     "use_cases": [
       "RAG",
@@ -1305,7 +1305,7 @@
     "params_b": 104,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 59,
+    "download_gb": 55.154,
     "blurb": "Cohere's flagship for advanced RAG and agentic tool use.",
     "use_cases": [
       "Advanced RAG",
@@ -1351,7 +1351,7 @@
     "params_b": 0.137,
     "context_tokens": 8192,
     "quant": "F16",
-    "download_gb": 0.27,
+    "download_gb": 0.2555,
     "blurb": "High-quality text embeddings for local semantic search.",
     "use_cases": [
       "Text embeddings",
@@ -1397,7 +1397,7 @@
     "params_b": 0.335,
     "context_tokens": 512,
     "quant": "F16",
-    "download_gb": 0.67,
+    "download_gb": 0.6236,
     "blurb": "State-of-the-art open embedding model for retrieval.",
     "use_cases": [
       "Text embeddings",
@@ -1443,7 +1443,7 @@
     "params_b": 0.022,
     "context_tokens": 256,
     "quant": "F16",
-    "download_gb": 0.05,
+    "download_gb": 0.0428,
     "blurb": "Tiny, fast embedding model for lightweight search.",
     "use_cases": [
       "Text embeddings",
@@ -1489,7 +1489,7 @@
     "params_b": 1.1,
     "context_tokens": 2048,
     "quant": "Q4_K_M",
-    "download_gb": 0.64,
+    "download_gb": 0.5939,
     "blurb": "Very small chat model for experimentation and edge use.",
     "use_cases": [
       "Low memory",
@@ -1535,7 +1535,7 @@
     "params_b": 1.7,
     "context_tokens": 8192,
     "quant": "Q4_K_M",
-    "download_gb": 1.8,
+    "download_gb": 1.6954,
     "blurb": "Small but capable model tuned for instruction following.",
     "use_cases": [
       "Low memory",
@@ -1581,7 +1581,7 @@
     "params_b": 8,
     "context_tokens": 131072,
     "quant": "Q4_K_M",
-    "download_gb": 4.9,
+    "download_gb": 4.6034,
     "blurb": "IBM's enterprise model tuned for tools and RAG.",
     "use_cases": [
       "Function calling",
@@ -1627,7 +1627,7 @@
     "params_b": 47,
     "context_tokens": 32768,
     "quant": "Q4_K_M",
-    "download_gb": 26,
+    "download_gb": 24.6275,
     "blurb": "Uncensored, instruction-tuned mixture-of-experts.",
     "use_cases": [
       "Uncensored chat",
@@ -1673,7 +1673,7 @@
     "params_b": 7,
     "context_tokens": 32768,
     "quant": "Q4_K_M",
-    "download_gb": 4.1,
+    "download_gb": 3.8276,
     "blurb": "Intel's fine-tuned conversational model.",
     "use_cases": [
       "General chat",
@@ -1719,7 +1719,7 @@
     "params_b": 7,
     "context_tokens": 32768,
     "quant": "Q4_K_M",
-    "download_gb": 4.1,
+    "download_gb": 3.8267,
     "blurb": "Instruction-tuned model strong at complex prompts.",
     "use_cases": [
       "Complex instructions",

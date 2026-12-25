@@ -59,16 +59,14 @@ pub struct RunningModel {
 /// resident size when reported (the tray shows both).
 pub async fn running(registry: &Registry) -> Result<Vec<RunningModel>> {
     let url = format!("{}/api/ps", registry.host);
-    let resp: PsResponse = reqwest::Client::builder()
+    let resp = reqwest::Client::builder()
         .timeout(PS_TIMEOUT)
         .build()
         .map_err(|e| Error::Http(e.to_string()))?
         .get(&url)
         .send()
-        .await?
-        .error_for_status()?
-        .json()
         .await?;
+    let resp: PsResponse = crate::ollama::checked(resp).await?.json().await?;
     Ok(resp
         .models
         .into_iter()
