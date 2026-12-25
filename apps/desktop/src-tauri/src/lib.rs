@@ -46,6 +46,10 @@ mod dev_icon;
 /// - `bench_cancel` is [`stop_benchmark`]'s flag. ponytail: one flag, not a map
 ///   — `compare_lock` and the disabled Run button already mean at most one suite
 ///   is ever in flight, so there is nothing to key it by.
+/// - `work` is the cross-process work lock while one of Anchor's own runs holds
+///   it, so quitting can tell that apart from a CLI's.
+/// - `loaded` names the models Anchor loaded, the only ones quitting may unload
+///   from a server it didn't start.
 #[derive(Default)]
 struct ServerState {
     child: Mutex<Option<Child>>,
@@ -56,6 +60,44 @@ struct ServerState {
     bench_cancel: AtomicBool,
     comparison_cancel: AtomicBool,
     mlx_download: Mutex<Option<std::sync::Arc<AtomicBool>>>,
+    work: Mutex<Option<std::fs::File>>,
+    loaded: Mutex<std::collections::HashSet<String>>,
+}
+
+/// One of Anchor's own runs holding the work lock; dropping it releases the lock.
+struct OwnWork<'a>(&'a ServerState);
+
+impl Drop for OwnWork<'_> {
+    fn drop(&mut self) {
+        self.0.work.lock().unwrap().take();
+    }
+}
+
+impl ServerState {
+    /// Takes the work lock shared with the CLI for one of Anchor's own runs.
+    fn start_work(&self, registry: &Registry) -> Result<OwnWork<'_>, String> {
+        let mut work = self.work.lock().unwrap();
+        *work = Some(registry.try_work_lock().map_err(|e| e.to_string())?);
+        Ok(OwnWork(self))
+    }
+
+    /// Records that Anchor is about to load `model`, unless another client already has.
+    async fn note_load(&self, registry: &Registry, model: &str) {
+        let Ok(resident) = anchor_hub::status::running(registry).await else { return };
+        // Ollama always reports the tag, even when a model was asked for without one.
+        let name = if model.contains(':') { model.into() } else { format!("{model}:latest") };
+        if !resident.iter().any(|m| m.name == name) {
+            self.loaded.lock().unwrap().insert(name);
+        }
+    }
+
+    /// Drops models that are no longer resident: if one comes back, another client loaded it.
+    fn forget_unloaded(&self, resident: &[anchor_hub::status::RunningModel]) {
+        // A model still loading isn't resident yet, so leave the list alone during a run.
+        if self.work.lock().unwrap().is_none() {
+            self.loaded.lock().unwrap().retain(|name| resident.iter().any(|m| m.name == *name));
+        }
+    }
 }
 
 /// Builds a [`Registry`] backed by `registry.db` in the app's data directory.
@@ -82,7 +124,8 @@ fn registry(app: &AppHandle) -> Result<Registry, String> {
 /// serializes actual startup behind `start_lock` so concurrent commands can't
 /// double-spawn: [`server::ensure_running`] re-checks liveness under the lock and
 /// only spawns when nothing is listening. A process Anchor starts is stashed in
-/// [`ServerState`] so it can be killed on exit.
+/// [`ServerState`] so it can be stopped on exit, and its pid recorded so a crash
+/// or force-quit doesn't strand a server the next launch won't own.
 async fn ensure_server(app: &AppHandle) -> Result<(), String> {
     let host = anchor_hub::ollama_host();
     if server::is_running(&host).await {
@@ -91,14 +134,9 @@ async fn ensure_server(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<ServerState>();
     // Only one startup runs at a time; the loser re-checks and sees it up.
     let _start = state.start_lock.lock().await;
-    match server::ensure_running(&host).await {
+    match server::ensure_running(&host, data_dir(app).ok().as_deref()).await {
         EnsureOutcome::AlreadyRunning => Ok(()),
         EnsureOutcome::Started(child) => {
-            // Recorded so a crash or force-quit — neither of which reaches the
-            // exit handler — doesn't strand a server the next launch won't own.
-            if let Ok(dir) = data_dir(&app) {
-                server::record_pid(&dir, child.id());
-            }
             // Replace any prior handle; killing a stale one avoids orphans.
             let mut guard = state.child.lock().unwrap();
             if let Some(mut old) = guard.replace(child) {
@@ -116,20 +154,24 @@ async fn ensure_server(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Lists local models: ensures the server is up, syncs from Ollama and caches the
-/// result, falling back to the last-synced cache when Ollama is unreachable.
+/// result, falling back to the last-synced cache when Ollama is missing or
+/// unreachable.
 #[tauri::command]
 async fn list_models(app: AppHandle) -> Result<Vec<Model>, String> {
-    ensure_server(&app).await?;
     let registry = registry(&app)?;
-    match registry.sync().await {
+    let synced = match ensure_server(&app).await {
+        Ok(()) => registry.sync().await.map_err(|e| e.to_string()),
+        Err(e) => Err(e),
+    };
+    match synced {
         Ok(models) => Ok(models),
-        // Ollama down / unreachable: serve the last-synced cache so the UI still
+        // Ollama missing / down / unreachable: serve the last-synced cache so the UI still
         // has data. But if the cache is also empty we'd otherwise return an empty
         // list and silently hide the failure — surface the original sync error so
         // the UI can show *why* nothing appeared instead of a blank library.
         Err(sync_err) => match registry.cached_models() {
             Ok(cached) if !cached.is_empty() => Ok(cached),
-            Ok(_) => Err(sync_err.to_string()),
+            Ok(_) => Err(sync_err),
             Err(db_err) => Err(format!("{sync_err}; cache unavailable: {db_err}")),
         },
     }
@@ -249,6 +291,7 @@ async fn compare_models(
     model_a: String,
     model_b: String,
     prompt: String,
+    num_ctx: Option<u32>,
     on_event: Channel<CompareEvent>,
 ) -> Result<(), String> {
     let state = app.state::<ServerState>();
@@ -256,9 +299,12 @@ async fn compare_models(
     ensure_server(&app).await?;
     let registry = registry(&app)?;
     let _run = state.compare_lock.lock().await;
-    let _work = registry.try_work_lock().map_err(|e| e.to_string())?;
+    let _work = state.start_work(&registry)?;
+    for model in [&model_a, &model_b] {
+        state.note_load(&registry, model).await;
+    }
     registry
-        .compare_cancellable(&model_a, &model_b, &prompt, &state.comparison_cancel, |event| {
+        .compare_cancellable(&model_a, &model_b, &prompt, num_ctx, &state.comparison_cancel, |event| {
             // Best-effort: a dropped channel (UI navigated away) shouldn't error.
             let _ = on_event.send(event);
         })
@@ -338,7 +384,8 @@ async fn chat_turn(
     let _run = state.compare_lock.lock().await;
     if cancel.load(Ordering::Relaxed) { return stopped_early(on_event); }
     let registry = registry(app)?;
-    let _work = registry.try_work_lock().map_err(|e| e.to_string())?;
+    let _work = state.start_work(&registry)?;
+    state.note_load(&registry, &model).await;
     match registry.chat_turn(conversation_id, &model, &content, cancel, |event| {
         let _ = on_event.send(event);
     }).await {
@@ -445,8 +492,10 @@ async fn conversation_messages(app: AppHandle, id: String) -> Result<Vec<StoredM
 /// model resident. Best-effort — a down server (nothing to unload) is ignored.
 #[tauri::command]
 async fn unload_model(app: AppHandle, model: String) -> Result<(), String> {
-    let _work = registry(&app)?.try_work_lock().map_err(|e| e.to_string())?;
-    let _ = registry(&app)?.unload(&model).await;
+    let registry = registry(&app)?;
+    let state = app.state::<ServerState>();
+    let _work = state.start_work(&registry)?;
+    let _ = registry.unload(&model).await;
     Ok(())
 }
 
@@ -458,17 +507,21 @@ async fn unload_model(app: AppHandle, model: String) -> Result<(), String> {
 /// simply has nothing loaded, which is exactly an empty list.
 #[tauri::command]
 async fn running_models(app: AppHandle) -> Result<Vec<anchor_hub::status::RunningModel>, String> {
-    Ok(anchor_hub::status::running(&registry(&app)?)
-        .await
-        .unwrap_or_default())
+    let Ok(models) = anchor_hub::status::running(&registry(&app)?).await else {
+        return Ok(Vec::new());
+    };
+    app.state::<ServerState>().forget_unloaded(&models);
+    Ok(models)
 }
 
 /// Removes a model from Ollama and the cache.
 #[tauri::command]
 async fn remove_model(app: AppHandle, id: String) -> Result<(), String> {
-    let _work = registry(&app)?.try_work_lock().map_err(|e| e.to_string())?;
+    let registry = registry(&app)?;
+    let state = app.state::<ServerState>();
+    let _work = state.start_work(&registry)?;
     ensure_server(&app).await?;
-    registry(&app)?.remove(&id).await.map_err(|e| e.to_string())
+    registry.remove(&id).await.map_err(|e| e.to_string())
 }
 
 /// Scans Ollama's on-disk model store (`blobs/` + `manifests/`): dedupe
@@ -518,6 +571,8 @@ async fn refresh_hardware_profile(app: AppHandle) -> Result<HardwareProfile, Str
 struct ServerStatus {
     /// The server answers at the configured host.
     reachable: bool,
+    /// An `ollama` binary was found on this Mac, so Anchor could start one.
+    installed: bool,
     /// Its version string, when reachable.
     version: Option<String>,
     /// Anchor started (and owns) this server, vs one that was already running.
@@ -544,9 +599,10 @@ async fn get_server_status(app: AppHandle) -> Result<ServerStatus, String> {
     } else {
         None
     };
+    let installed = server::locate_binary().is_some();
     let managed = app.state::<ServerState>().child.lock().unwrap().is_some();
     let local = anchor_hub::is_local_host(&host);
-    Ok(ServerStatus { reachable, version, managed, host, local })
+    Ok(ServerStatus { reachable, installed, version, managed, host, local })
 }
 
 /// This install's anonymous id — see [`anchor_hub::install_id`], which the CLI
@@ -621,10 +677,11 @@ async fn run_benchmark(
     let hw = hw_identity(&app)?;
     let id = install_id(&app)?;
     let _run = state.compare_lock.lock().await;
-    let _work = registry.try_work_lock().map_err(|e| e.to_string())?;
+    let _work = state.start_work(&registry)?;
     if state.bench_cancel.load(Ordering::Relaxed) {
         return stopped(&on_event);
     }
+    state.note_load(&registry, &model).await;
 
     let on_progress = |event: BenchProgress| {
         // Best-effort: a dropped channel (UI navigated away) shouldn't error.
@@ -665,9 +722,10 @@ async fn calibrate_model(app: AppHandle, model: String, on_event: Channel<BenchP
     if state.bench_cancel.load(Ordering::Relaxed) { return Ok(None); }
     let _ = on_event.send(BenchProgress::Status { message:"Waiting for other model work to finish".into() });
     let _run = state.compare_lock.lock().await;
-    let _work = registry(&app)?.try_work_lock().map_err(|e| e.to_string())?;
-    if state.bench_cancel.load(Ordering::Relaxed) { return Ok(None); }
     let registry = registry(&app)?;
+    let _work = state.start_work(&registry)?;
+    if state.bench_cancel.load(Ordering::Relaxed) { return Ok(None); }
+    state.note_load(&registry, &model).await;
     let export = registry.calibrate_ollama(&model, &hw_identity(&app)?, &install_id(&app)?, &state.bench_cancel, |event| {
         let _ = on_event.send(event);
     }).await.map_err(|e| e.to_string())?;
@@ -774,7 +832,7 @@ async fn run_mlx_suite(
     let state = app.state::<ServerState>();
     state.bench_cancel.store(false, Ordering::Relaxed);
     let _run = state.compare_lock.lock().await;
-    let _work = registry(&app)?.try_work_lock().map_err(|e| e.to_string())?;
+    let _work = state.start_work(&registry(&app)?)?;
     if state.bench_cancel.load(Ordering::Relaxed) {
         let _ = on_event.send(BenchProgress::Done { runs: Vec::new() });
         return Ok(Vec::new());
@@ -975,7 +1033,7 @@ pub fn run() {
             // Clean up a server a previous run left behind before anything can
             // reuse it and conclude Anchor doesn't own it.
             if let Ok(dir) = data_dir(app.handle()) {
-                if let Ok(_work) = registry(app.handle()).and_then(|r| r.try_work_lock().map_err(|e| e.to_string())) {
+                if let Some(_reserved) = reserve_server(app.handle()) {
                     server::reap_orphan(&dir);
                 }
                 // ponytail: one-time sweep of the removed semantic search's cache
@@ -1049,44 +1107,62 @@ pub fn run() {
             if matches!(event, RunEvent::Ready | RunEvent::WindowEvent { event: tauri::WindowEvent::Focused(true), .. }) {
                 dev_icon::apply();
             }
-            // On exit, make sure nothing is left resident. If we started the
-            // server, killing it unloads everything. If it was already running
-            // (not ours to kill), best-effort evict any models we may have loaded
-            // so quitting Anchor never leaves weights in someone else's Ollama.
             if let RunEvent::Exit = event {
-                // A CLI may still be using this server after its window closes.
-                let guard = registry(app).and_then(|r| r.try_work_lock().map_err(|e| e.to_string()));
-                let Ok(_work) = guard else {
-                    if let Ok(dir) = data_dir(app) { server::clear_pid(&dir); }
-                    return;
-                };
-                let child = app.state::<ServerState>().child.lock().unwrap().take();
-                match child {
-                    Some(mut child) => {
-                        let _ = child.kill();
-                        let _ = child.wait();
-                    }
-                    None => unload_all_resident(app),
-                }
-                // Shut down cleanly, so the next launch has nothing to reap.
-                if let Ok(dir) = data_dir(&app) {
-                    server::clear_pid(&dir);
-                }
+                shut_down(app);
             }
         });
 }
 
-/// Best-effort teardown for a server Anchor didn't start: evict every resident
-/// model so quitting leaves nothing loaded. Exit is synchronous, so this blocks
-/// briefly on a quick `/api/ps` + unload of each model.
-fn unload_all_resident(app: &AppHandle) {
+/// Reserves the Ollama server so it can be stopped, or `None` while a CLI is using it.
+///
+/// Anchor's own run doesn't count: its hold on the work lock passes to the caller.
+/// The work lock alone would miss a CLI download, and a CLI older than the users
+/// lock takes only the work lock, so both are needed.
+fn reserve_server(app: &AppHandle) -> Option<[std::fs::File; 2]> {
+    let users = server::lock_out_users(&data_dir(app).ok()?)?;
+    let state = app.state::<ServerState>();
+    let mut own = state.work.lock().unwrap();
+    let work = own.take().or_else(|| registry(app).ok()?.try_work_lock().ok())?;
+    Some([users, work])
+}
+
+/// On quit, stops the server if Anchor started it, or else unloads only the models
+/// Anchor loaded into someone else's.
+fn shut_down(app: &AppHandle) {
+    let state = app.state::<ServerState>();
+    // Ended first, so a run in progress can't load its model again.
+    state.bench_cancel.store(true, Ordering::Relaxed);
+    state.comparison_cancel.store(true, Ordering::Relaxed);
+    for chat in state.chats.lock().unwrap().values() {
+        chat.store(true, Ordering::Relaxed);
+    }
+    // The pid stays on record, so a later launch or quit stops the server instead.
+    let Some(_reserved) = reserve_server(app) else { return };
+    if let Some(child) = state.child.lock().unwrap().take() {
+        server::stop(child);
+    }
+    // Also covers a server still starting, or left by a crash while a CLI was using it.
+    if let Ok(dir) = data_dir(app) {
+        server::reap_orphan(&dir);
+    }
+    unload_own_models(app);
+}
+
+/// Best-effort: evicts what Anchor loaded and is still resident. Exit is
+/// synchronous, so a server that stops answering can't hold it up for long.
+fn unload_own_models(app: &AppHandle) {
+    let loaded = std::mem::take(&mut *app.state::<ServerState>().loaded.lock().unwrap());
+    if loaded.is_empty() {
+        return;
+    }
     let Ok(registry) = registry(app) else { return };
     tauri::async_runtime::block_on(async {
-        let Ok(models) = anchor_hub::status::running(&registry).await else {
-            return;
-        };
-        for model in models {
-            let _ = registry.unload(&model.name).await;
-        }
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            let resident = anchor_hub::status::running(&registry).await.unwrap_or_default();
+            for model in resident.iter().filter(|m| loaded.contains(&m.name)) {
+                let _ = registry.unload(&model.name).await;
+            }
+        })
+        .await;
     });
 }

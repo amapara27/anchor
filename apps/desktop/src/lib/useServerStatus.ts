@@ -23,8 +23,8 @@ export function useServerStatus() {
     return invoke<ServerStatus>("get_server_status")
       .then(setStatus)
       // The command itself failed, so we know nothing about the host — claim
-      // local so the "not on this Mac" warning can't fire on a read error.
-      .catch(() => setStatus({ reachable: false, version: null, managed: false, host: "", local: true }))
+      // local and installed so neither warning can fire on a read error.
+      .catch(() => setStatus({ reachable: false, installed: true, version: null, managed: false, host: "", local: true }))
       .finally(() => setLoading(false));
   }, []);
 

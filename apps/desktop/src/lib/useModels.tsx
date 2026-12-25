@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { DownloadState, LibraryModel, Model, ModelProfile, PullProgress } from "../types";
+import type { DownloadState, LibraryModel, Model, ModelProfile, PullProgress, ServerStatus } from "../types";
 import { buildLibrary } from "./catalog";
 
 const RETRY_MS = 5_000;
@@ -48,8 +48,17 @@ function useModelsState() {
       () => [] as ModelProfile[],
     );
 
+    const retryLater = () => {
+      window.clearTimeout(retry.current); // overlapping loads keep one timer
+      retry.current = window.setTimeout(() => load(true), RETRY_MS);
+    };
+
     Promise.all([catalog, invoke<Model[]>("list_models")])
-      .then(([cat, installed]) => {
+      .then(async ([cat, installed]) => {
+        // `list_models` tries to start Ollama, so still unreachable means this is the saved list.
+        const online = await invoke<ServerStatus>("get_server_status").then((s) => s.reachable, () => true);
+        if (!online) retryLater();
+        if (quiet && !online) return;
         setBase(buildLibrary(installed, cat));
         setError(null);
       })
@@ -60,8 +69,7 @@ function useModelsState() {
         // A quiet retry already shows this; skip it so consumers don't re-render every 5s.
         if (!quiet) catalog.then((cat) => setBase(buildLibrary([], cat)));
         setError(String(e));
-        window.clearTimeout(retry.current); // overlapping loads keep one timer
-        retry.current = window.setTimeout(() => load(true), RETRY_MS);
+        retryLater();
       })
       .finally(() => setLoading(false));
   }, []);

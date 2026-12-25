@@ -597,10 +597,11 @@ impl Registry {
     where
         F: FnMut(CompareEvent) + Send,
     {
-        self.compare_cancellable(model_a, model_b, prompt, &ollama::NEVER_CANCEL, on_event).await;
+        self.compare_cancellable(model_a, model_b, prompt, None, &ollama::NEVER_CANCEL, on_event).await;
     }
 
-    pub async fn compare_cancellable<F>(&self, model_a: &str, model_b: &str, prompt: &str, cancel: &std::sync::atomic::AtomicBool, mut on_event: F)
+    /// [`compare`](Self::compare) at a chosen context (`None` leaves Ollama's default), stoppable through `cancel`.
+    pub async fn compare_cancellable<F>(&self, model_a: &str, model_b: &str, prompt: &str, num_ctx: Option<u32>, cancel: &std::sync::atomic::AtomicBool, mut on_event: F)
     where F: FnMut(CompareEvent) + Send,
     {
         // Seed both panes as queued so the UI can render the side-by-side layout
@@ -618,13 +619,13 @@ impl Registry {
                 on_event(CompareEvent::Failed { slot, message: "Comparison stopped".into() });
                 continue;
             }
-            self.compare_one(slot, id, prompt, cancel, &mut on_event).await;
+            self.compare_one(slot, id, prompt, num_ctx, cancel, &mut on_event).await;
         }
     }
 
     /// Runs one slot of a [`compare`](Self::compare): ensure installed (pulling if
     /// needed), then generate, emitting status/token/result events along the way.
-    async fn compare_one<F>(&self, slot: Slot, id: &str, prompt: &str, cancel: &std::sync::atomic::AtomicBool, on_event: &mut F)
+    async fn compare_one<F>(&self, slot: Slot, id: &str, prompt: &str, num_ctx: Option<u32>, cancel: &std::sync::atomic::AtomicBool, on_event: &mut F)
     where
         F: FnMut(CompareEvent) + Send,
     {
@@ -659,7 +660,7 @@ impl Registry {
             slot,
             phase: Phase::Loading,
         });
-        let req = GenerateRequest::for_comparison(id, prompt);
+        let req = GenerateRequest { num_ctx, ..GenerateRequest::for_comparison(id, prompt) };
         let mut started = false;
         let result = ollama::generate(&self.host, &req, cancel, |tok| {
                 if !started {

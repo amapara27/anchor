@@ -281,6 +281,8 @@ export type ModelsTab = "installed" | "discover" | "browse" | "compare";
 /** Live Ollama server status. Mirrors the `get_server_status` command. */
 export interface ServerStatus {
   reachable: boolean;
+  /** False when no Ollama binary was found on this Mac. */
+  installed: boolean;
   version: string | null;
   managed: boolean;
   /** Base URL in use, from `OLLAMA_HOST` or the loopback default. */

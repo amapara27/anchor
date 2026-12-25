@@ -76,7 +76,7 @@ export function useComparison() {
   const [revealed, setRevealed] = useState(false);
   const runId = useRef(0);
 
-  const run = useCallback((modelA: string, modelB: string, prompt: string) => {
+  const run = useCallback((modelA: string, modelB: string, prompt: string, numCtx: number) => {
     const myRun = ++runId.current;
     setState({ a: { ...IDLE_SLOT, phase: "queued" }, b: { ...IDLE_SLOT, phase: "queued" } });
     setRevealed(false);
@@ -88,7 +88,7 @@ export function useComparison() {
       setState((s) => applyEvent(s, event));
     };
 
-    invoke("compare_models", { modelA, modelB, prompt, onEvent: channel }).catch((e) => {
+    invoke("compare_models", { modelA, modelB, prompt, numCtx, onEvent: channel }).catch((e) => {
       if (runId.current !== myRun) return;
       // Command-level failure (e.g. Ollama unreachable): fail whichever slots
       // haven't already reported a per-slot result.

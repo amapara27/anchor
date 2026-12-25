@@ -15,6 +15,7 @@ export function TitleBar({ onOpenPalette, collapsed, onToggleSidebar }: { onOpen
   const { status, loading } = useServerStatus();
   const { theme, toggle } = useTheme();
   const reachable = status?.reachable ?? false;
+  const offline = status?.local && !status.installed ? "Ollama not installed" : "Ollama offline";
 
   return (
     <header
@@ -48,14 +49,14 @@ export function TitleBar({ onOpenPalette, collapsed, onToggleSidebar }: { onOpen
       {/* Live Ollama reachability — the one always-on status in the app. */}
       <div
         className="flex items-center gap-2 text-xs"
-        title={reachable ? "Ollama is reachable" : "Ollama is not running"}
+        title={reachable ? "Ollama is reachable" : offline}
       >
         <span
           className={`size-1.5 rounded-full ${reachable ? "bg-ok" : "bg-fg-subtle"}`}
           aria-hidden
         />
         <span className="text-[11px] text-fg-muted">
-          {reachable ? <>Ollama<span className="titlebar-server-version data">{status?.version ? ` ${status.version}` : ""}</span></> : loading ? "Connecting…" : "Ollama offline"}
+          {reachable ? <>Ollama<span className="titlebar-server-version data">{status?.version ? ` ${status.version}` : ""}</span></> : loading ? "Connecting…" : offline}
         </span>
       </div>
 
