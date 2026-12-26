@@ -1156,13 +1156,17 @@ fn unload_own_models(app: &AppHandle) {
         return;
     }
     let Ok(registry) = registry(app) else { return };
-    tauri::async_runtime::block_on(async {
-        let _ = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+    // Not the app's runtime: its workers may be waiting for this thread to pass a reply to the window.
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let Ok(runtime) = tokio::runtime::Builder::new_current_thread().enable_all().build() else { return };
+        runtime.block_on(async {
             let resident = anchor_hub::status::running(&registry).await.unwrap_or_default();
             for model in resident.iter().filter(|m| loaded.contains(&m.name)) {
                 let _ = registry.unload(&model.name).await;
             }
-        })
-        .await;
+        });
+        let _ = done.send(());
     });
+    let _ = finished.recv_timeout(std::time::Duration::from_secs(5));
 }
