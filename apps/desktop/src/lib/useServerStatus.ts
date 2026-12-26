@@ -44,6 +44,8 @@ export function useServerStatus() {
       if (!document.hidden) tick();
     };
 
+    // A window can open hidden; without this first read it would say "Connecting…" until shown.
+    if (document.hidden) refresh();
     onVisibility();
     document.addEventListener("visibilitychange", onVisibility);
     return () => {

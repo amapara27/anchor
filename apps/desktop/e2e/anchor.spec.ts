@@ -1069,6 +1069,12 @@ test('missing Ollama with nothing saved still links to the installer',async({pag
   await expect(page.getByRole('link',{name:/install ollama/i})).toHaveAttribute('href',/^https:\/\/ollama\.com(\/|$)/);
 });
 
+test('a window that opens behind another still learns that Ollama is missing',async({page})=>{
+  await page.addInitScript(()=>Object.defineProperty(document,'hidden',{get:()=>true}));
+  await boot(page,{missing:'cached'});
+  await expect(page.getByRole('link',{name:/install ollama/i})).toBeVisible();
+});
+
 test('an installed row describes its size, fit and speed to assistive technology',async({page})=>{
   await boot(page,{measured:132.5});
   const row=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true});
