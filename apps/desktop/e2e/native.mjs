@@ -47,6 +47,7 @@ const server=createServer(async(req,res)=>{
     const chat=req.url==='/api/chat';
     if(!chat && body.keep_alive===0 && body.prompt===''){if(othersModel?.name===body.model)othersModel=null;else resident=null;promptCache.unload();return json({done:true});}
     resident={name:body.model,digest:models.find(m=>m.name===body.model)?.digest,size:2*1024**3,context_length:body.options?.num_ctx??4096};
+    const loaded=resident;
     const prompt=promptCache.evaluate(body.model+':'+(body.options?.num_ctx??4096),body.prompt??JSON.stringify(body.messages));
     const text='Native fixture answer for '+body.model;
     await new Promise(r=>setTimeout(r,prompt.uncached*0.02));
@@ -54,7 +55,8 @@ const server=createServer(async(req,res)=>{
     // Delayed completion is necessary to exercise actual cancellation/navigation.
     await new Promise(r=>setTimeout(r,slow?1500:35));
     if(!res.destroyed)res.end(JSON.stringify({done:true,done_reason:body.options?.num_predict?'length':'stop',message:{content:''},response:'',total_duration:1e9,load_duration:1e7,prompt_eval_count:prompt.total,prompt_eval_cached_count:prompt.cached,prompt_eval_duration:Math.round(prompt.uncached/900*1e9),eval_count:body.options?.num_predict??96,eval_duration:5e8})+'\n');
-    if(body.keep_alive===0){resident=null;promptCache.unload();}
+    // A cancelled request ends late here; it must not unload what was loaded since.
+    if(body.keep_alive===0&&resident===loaded){resident=null;promptCache.unload();}
     return;
   }
   res.writeHead(404);res.end(JSON.stringify({error:'unsupported fixture route '+req.url}));
