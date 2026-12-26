@@ -100,18 +100,21 @@ export function ModelSelect({
       }}
       renderOption={(o) => {
         const { installed, size, hint } = o.meta as ModelMeta;
-        // A model that won't fit shows its shortfall instead of its size — the
-        // row is 300px and the missing GB is the number that decides the pick.
+        // A model that won't fit shows its shortfall instead of its size: the
+        // missing GB is the number that decides the pick.
         const showSize = size && hint?.tier !== "wont_fit";
         return (
-          <span className="flex min-w-0 items-center gap-2" title={hint?.text}>
-            <span className={`size-1.5 shrink-0 rounded-full ${installed ? "bg-ok" : "bg-hair2"}`} />
-            <span className="data min-w-0 flex-1 truncate">{o.label}</span>
-            {hint && hint.tier !== "unknown" && (
-              <span className={`data shrink-0 text-[10px] ${hint.tone}`}>{hint.label.toLowerCase()}</span>
-            )}
-            {hint?.detail && <span className="data shrink-0 text-[10px] text-fg-muted">{hint.detail}</span>}
-            {showSize && <span className="data shrink-0 text-[10px] text-fg-subtle">{size}</span>}
+          <span className="flex min-w-0 items-baseline gap-2" title={hint?.text}>
+            <span className={`size-1.5 shrink-0 -translate-y-px rounded-full ${installed ? "bg-ok" : "bg-hair2"}`} />
+            {/* The facts drop to a second line when the name needs the width. */}
+            <span className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2">
+              <span className="data min-w-0 grow wrap-anywhere">{o.label}</span>
+              <span className="data flex gap-2 text-[10px] text-fg-muted">
+                {hint && hint.tier !== "unknown" && <span className={hint.tone}>{hint.label}</span>}
+                {hint?.detail && <span>{hint.detail}</span>}
+                {showSize && <span>{size}</span>}
+              </span>
+            </span>
           </span>
         );
       }}

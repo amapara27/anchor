@@ -15,6 +15,8 @@ use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::TrayIconBuilder;
 use tauri::{AppHandle, Manager, Wry};
 
+use crate::ServerState;
+
 /// Solid-black, alpha-only glyph (no plate) — a macOS "template image", which
 /// the OS recolors itself for light/dark menu bar and highlight state.
 const TRAY_ICON: &[u8] = include_bytes!("../icons/tray-icon-template.png");
@@ -98,7 +100,11 @@ async fn refresh(
     let _ = status_item.set_text("Ollama: running");
 
     let Some(registry) = registry(app) else { return };
-    match status::running(&registry).await {
+    let resident = status::running(&registry).await;
+    if let Ok(models) = &resident {
+        app.state::<ServerState>().forget_unloaded(models);
+    }
+    match resident {
         Ok(models) if !models.is_empty() => {
             let names: Vec<String> = models.iter().map(|m| m.name.clone()).collect();
             let _ = model_item.set_text(format!("Loaded: {}", names.join(", ")));
@@ -118,7 +124,8 @@ fn unload_model(app: AppHandle, current: CurrentModel) {
     let Some(model) = current.lock().unwrap().clone() else { return };
     tauri::async_runtime::spawn(async move {
         let Some(registry) = registry(&app) else { return };
-        let Ok(_work) = registry.try_work_lock() else { return };
+        let state = app.state::<ServerState>();
+        let Ok(_work) = state.start_work(&registry) else { return };
         let _ = registry.unload(&model).await;
     });
 }
@@ -128,7 +135,8 @@ fn unload_model(app: AppHandle, current: CurrentModel) {
 fn warm_up(app: AppHandle, current: CurrentModel) {
     tauri::async_runtime::spawn(async move {
         let Some(registry) = registry(&app) else { return };
-        let Ok(_work) = registry.try_work_lock() else { return };
+        let state = app.state::<ServerState>();
+        let Ok(_work) = state.start_work(&registry) else { return };
         let known = current.lock().unwrap().clone();
         let target = known.or_else(|| {
             registry
@@ -137,6 +145,7 @@ fn warm_up(app: AppHandle, current: CurrentModel) {
                 .and_then(|m| m.into_iter().next().map(|m| m.id))
         });
         let Some(model) = target else { return };
+        state.note_load(&registry, &model).await;
         // ponytail: load = a 1-token warm-up generate; keeps the picked model, no user selection UI.
         let req = GenerateRequest {
             model,

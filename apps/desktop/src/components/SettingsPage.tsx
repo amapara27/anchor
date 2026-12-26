@@ -507,7 +507,7 @@ function HardwarePanel() {
           <span className="data text-[11.5px] text-fg-muted">
             {reachable
               ? `${status?.host ?? ""}${status?.version ? ` · v${status.version}` : ""} · ${status?.managed ? "started by Anchor" : "started outside Anchor"}`
-              : "Not reachable. Anchor starts it on demand when you use a model."}
+              : status?.local && !status.installed ? "Ollama isn't installed." : "Not reachable. Anchor starts it on demand when you use a model."}
           </span>
         </div>
         <GhostButton onClick={refreshServer} className="h-[30px] shrink-0 text-[12.5px]">

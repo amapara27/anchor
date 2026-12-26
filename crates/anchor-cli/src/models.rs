@@ -437,7 +437,7 @@ async fn compare(model_a: &str, model_b: &str, prompt: &str, json: bool) -> Resu
     let mut results = Vec::new();
     let mut failed = false;
     registry
-        .compare_cancellable(model_a, model_b, prompt, &cancel, |event| match &event {
+        .compare_cancellable(model_a, model_b, prompt, None, &cancel, |event| match &event {
             CompareEvent::Token { text, .. } if !json => {
                 print!("{text}");
                 let _ = std::io::Write::flush(&mut std::io::stdout());

@@ -245,11 +245,14 @@ pub fn registry() -> Result<Registry, String> {
 /// Read-only status commands must not call this — a status read should never be
 /// the thing that starts a server.
 pub async fn ensure_server() -> Result<(), String> {
+    // Held until this process exits, so quitting the app doesn't stop the server under it.
+    static IN_USE: std::sync::OnceLock<Option<std::fs::File>> = std::sync::OnceLock::new();
+    IN_USE.get_or_init(|| server::join_users(&data_dir().ok()?).ok());
     let host = anchor_hub::ollama_host();
     if server::is_running(&host).await {
         return Ok(());
     }
-    match server::ensure_running(&host).await {
+    match server::ensure_running(&host, None).await {
         EnsureOutcome::AlreadyRunning | EnsureOutcome::Started(_) => Ok(()),
         EnsureOutcome::NotInstalled => Err(
             "Ollama isn't installed (or couldn't be found). Install it from https://ollama.com."

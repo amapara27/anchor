@@ -7,7 +7,8 @@
 //! manual `ollama serve`, a login item — doesn't matter), we reuse it untouched;
 //! otherwise we spawn `ollama serve` ourselves and own its lifecycle.
 
-use std::path::PathBuf;
+use std::fs::File;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
@@ -25,6 +26,9 @@ const BINARY_CANDIDATES: &[&str] = &[
 
 /// How long to wait for a freshly spawned server to start answering.
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// How long a server gets to unload its models before it is killed.
+const STOP_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// Result of trying to make sure a server is running.
 #[derive(Debug)]
@@ -99,7 +103,10 @@ pub async fn wait_ready(host: &str, timeout: Duration) -> bool {
 ///
 /// The child inherits this process's environment, so a user-set `OLLAMA_HOST`
 /// flows through to `ollama serve` and matches the `host` we health-check.
-pub async fn ensure_running(host: &str) -> EnsureOutcome {
+///
+/// `pid_dir` is where a caller that owns the server records it. That happens at
+/// spawn, not once it answers, so quitting during startup still finds it.
+pub async fn ensure_running(host: &str, pid_dir: Option<&Path>) -> EnsureOutcome {
     if is_running(host).await {
         return EnsureOutcome::AlreadyRunning;
     }
@@ -116,6 +123,9 @@ pub async fn ensure_running(host: &str) -> EnsureOutcome {
         Ok(child) => child,
         Err(e) => return EnsureOutcome::FailedToStart(e.to_string()),
     };
+    if let Some(dir) = pid_dir {
+        record_pid(dir, child.id());
+    }
 
     if wait_ready(host, STARTUP_TIMEOUT).await {
         EnsureOutcome::Started(child)
@@ -125,8 +135,49 @@ pub async fn ensure_running(host: &str) -> EnsureOutcome {
         let mut child = child;
         let _ = child.kill();
         let _ = child.wait();
+        if let Some(dir) = pid_dir {
+            clear_pid(dir);
+        }
         EnsureOutcome::FailedToStart("`ollama serve` did not become ready in time".into())
     }
+}
+
+/// Stops a server Anchor started, asking first: a server killed outright can't
+/// stop the runner process holding its loaded model.
+pub fn stop(mut child: Child) {
+    let deadline = Instant::now() + STOP_TIMEOUT;
+    if matches!(child.try_wait(), Ok(None)) {
+        let _ = Command::new("/bin/kill").arg(child.id().to_string()).status();
+    }
+    while matches!(child.try_wait(), Ok(None)) {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Lock file shared by every CLI process using the server.
+const USERS_FILE: &str = "ollama.users.lock";
+
+fn users_file(dir: &Path) -> std::io::Result<File> {
+    std::fs::create_dir_all(dir)?;
+    File::options().create(true).truncate(false).write(true).open(dir.join(USERS_FILE))
+}
+
+/// Marks this process as using the server until the file closes, so quitting the
+/// app leaves it up. Waits out an app that is already stopping it.
+pub fn join_users(dir: &Path) -> std::io::Result<File> {
+    let file = users_file(dir)?;
+    file.lock_shared()?;
+    Ok(file)
+}
+
+/// Keeps new users out while the server is stopped; `None` while it has any.
+pub fn lock_out_users(dir: &Path) -> Option<File> {
+    users_file(dir).ok().filter(|file| file.try_lock().is_ok())
 }
 
 /// File recording the pid of the `ollama serve` Anchor owns.

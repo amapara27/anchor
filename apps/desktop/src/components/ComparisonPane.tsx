@@ -146,7 +146,8 @@ function StatRow({
   const tokSec = tokensPerSecond(stats);
   return (
     <div className="mt-4 flex flex-col gap-2">
-      <div className="stat-strip">
+      {stats.done_reason === "length" && <p className="text-[12px] text-warn">Cut off before the answer finished.</p>}
+      <div className="stat-strip stat-strip-pairs">
         <div><span className="stat-k">Throughput</span><span className="stat-v text-[16px]">{formatTokSec(tokSec)}</span></div>
         <div><span className="stat-k">TTFT</span><span className="stat-v text-[16px]">{stats.ttft_ms == null ? "—" : `${Math.round(stats.ttft_ms)} ms`}</span><span className="stat-sub">first received output</span></div>
         <div><span className="stat-k">Total</span><span className="stat-v text-[16px]">{formatDuration(stats.total_duration_ns)}</span></div>

@@ -336,7 +336,7 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
             <div className="mt-3 flex max-w-[75ch] flex-col gap-2 leading-relaxed">
               <p>The response was recorded, but these metrics could not be calculated. N/A is never treated as zero.</p>
               <ul className="divide-y divide-hair">{unavailable.map(({scenarioId, run}) => <li key={scenarioId} className="flex flex-wrap justify-between gap-x-4 py-1.5"><span className="text-fg">{scenarioId}</span><span>{[run?.ttft_ms_median == null && "TTFT", run?.prefill_tps_median == null && "Prefill", run?.decode_tps_median == null && "Decode"].filter(Boolean).join(" · ")}</span></li>)}</ul>
-              <p>Decode needs at least two generated tokens and a supported timer. Prefill needs usable input, cache and timing counters. Each median requires a value from every planned repeat.</p>
+              <p>Decode needs an answer of at least 64 tokens and a supported timer. Prefill needs usable input, cache and timing counters. Each median requires a value from every planned repeat.</p>
             </div>
           </details>}
         </section>
@@ -676,7 +676,7 @@ function HistoryCard({
               <div className="min-w-0">
                 <div className="flex items-baseline gap-1.5">
                   <span className="data truncate text-[12.5px] font-medium text-fg">{r.model_name}</span>
-                  <span className="data shrink-0 text-[10.5px] text-fg-subtle">v{r.suite_version}{r.suite_version < 5 ? " · legacy" : ""} · {formatRelativeTime(r.updated_at)}</span>
+                  <span className="data shrink-0 text-[10.5px] text-fg-subtle">v{r.suite_version}{r.suite_version < 6 ? " · legacy" : ""} · {formatRelativeTime(r.updated_at)}</span>
                 </div>
                 <span className="mt-1.5 block h-1 overflow-hidden rounded-[2px] bg-hair">
                   <span

@@ -37,5 +37,5 @@ objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData"] }
 
 [features]
-native-e2e = ["dep:tauri-plugin-wdio-webdriver"]
+native-e2e = ["dep:tauri-plugin-wdio-webdriver", "anchor-hub/e2e"]
 

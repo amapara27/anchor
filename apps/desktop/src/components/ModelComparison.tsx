@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useModels } from "../lib/useModels";
 import { useComparison } from "../lib/useComparison";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
+import { useFitContext } from "../lib/useFitContext";
 import { formatBytes, formatTokSec, tokensPerSecond } from "../lib/format";
 import { recordUse } from "../lib/lastUsed";
 import { exportComparison } from "../lib/exportImage";
@@ -14,6 +15,7 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
   const { models, loading } = useModels();
   const { profile } = useHardwareProfile();
   const { a, b, running, run, stop } = useComparison();
+  const context = useFitContext();
 
   const [modelA, setModelA] = useState("");
   const [modelB, setModelB] = useState("");
@@ -112,7 +114,7 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
             Runs one model at a time. Missing models download first.
           </p>
           {running && <Button variant="ghost" onClick={stop}>Stop comparison</Button>}
-          <Button variant="primary" onClick={() => run(modelA, modelB, prompt)} disabled={!canRun}>
+          <Button variant="primary" onClick={() => run(modelA, modelB, prompt, context)} disabled={!canRun}>
             {running ? (
               <>
                 <Spinner /> Comparing…

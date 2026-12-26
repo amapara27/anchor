@@ -1,7 +1,7 @@
 import { useState } from "react";
-import type { BenchRun, DownloadState, LibraryModel } from "../types";
+import type { BenchRun, DownloadState, HardwareProfile, LibraryModel } from "../types";
 import { formatBytes, formatContext, formatParams, formatTokSec, parseSize, parseTagParams, parseTagQuant } from "../lib/format";
-import { DEFAULT_CONTEXT } from "../lib/fit";
+import { DEFAULT_CONTEXT, ollamaDefaultContext } from "../lib/fit";
 import { hardwareHint } from "../lib/hint";
 import { tagFit, tagToLibraryModel } from "../lib/tagFit";
 import { useLibraryTags } from "../lib/useLibrary";
@@ -15,7 +15,7 @@ import { ChevronRightIcon, TrashIcon, XIcon } from "./icons";
 const GIB = 1024 ** 3;
 
 /** On-demand inspector. Fit is judged at the Models header's context, which Try also uses. */
-export function ModelDetailAside({model, context, measured, ollamaVersion, host, hostLocal, download, totalMemoryBytes, chip, onDownload, onRemove, onOpenInChat, onBenchmark, onSelectTag, onClose}: {
+export function ModelDetailAside({model, context, measured, ollamaVersion, host, hostLocal, download, hardware, onDownload, onRemove, onOpenInChat, onBenchmark, onSelectTag, onClose}: {
   onClose?: () => void;
   model: LibraryModel | null;
   /** The global fit context; capped here at the model's own limit. */
@@ -26,8 +26,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
   host: string;
   hostLocal: boolean;
   download?: DownloadState;
-  totalMemoryBytes: number | null;
-  chip: string | null;
+  hardware: HardwareProfile | null;
   onDownload: () => void;
   onRemove: () => void;
   onOpenInChat: (context: number) => Promise<void>;
@@ -39,7 +38,6 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
   if (!model) return null;
   const maxContext = model.spec.context_tokens || DEFAULT_CONTEXT;
   const fitCtx = Math.min(context, maxContext);
-  const hardware = {memory_bytes: totalMemoryBytes, chip};
   const hintModel = {id: model.id, params_b: model.spec.params_b, quant: model.spec.quant,
     contextTokens: maxContext, arch: model.arch, sizeBytes: model.size_bytes, measuredTps: measured?.decode_tps_median};
   const hint = hardwareHint(hintModel, hardware, fitCtx);
@@ -51,6 +49,8 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
     {label:"OS reserve", fraction:osReserveGB/availableGB, color:"var(--hair)"},
   ] : [];
   const installed = model.status === "installed";
+  const gpuLimit = hostLocal ? hardware?.gpu_memory_limit_bytes : null;
+  const variant = `${model.id}${model.id.includes(":") ? "-" : ":"}${formatContext(fitCtx).toLowerCase()}`;
   const fact = "flex items-baseline justify-between gap-3 py-1.5";
   return <div className="flex flex-col gap-5 px-5 pb-5">
     <header className="flex flex-col gap-3">
@@ -74,7 +74,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
       </div>
       {segments.length > 0 && <SegmentedBar segments={segments} height={6} />}
       <p className="text-[12px] text-fg-muted"><span className="data text-fg">{totalNeededGB.toFixed(1)} GiB estimated RAM</span>{availableGB > 0 ? ` · ${hint.fit.headroomGB.toFixed(1)} GiB estimated headroom` : " · Memory capacity unknown"}</p>
-      {measured?.resident_bytes != null && <ObservedMemory run={measured} hintModel={hintModel} hardware={hardware} />}
+      {measured?.resident_bytes != null && measured.resident_bytes >= weightsGB * GIB && <ObservedMemory run={measured} hintModel={hintModel} hardware={hardware} />}
     </section>
     <dl className="flex flex-col border-t border-hair pt-2 text-[13px]">
       <div className={fact}><dt className="text-fg-muted">Parameters</dt><dd className="data text-[12px]">{formatParams(model.spec.params_b)}</dd></div>
@@ -112,6 +112,8 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
         <CodeBlock language="shell" code={`ollama run ${model.id}`} />
         <CodeBlock language="OpenAI base URL" code={`${host}/v1`} />
         <CodeBlock language="shell" code={`curl ${host}/v1/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${model.id}", "messages": [{"role": "user", "content": "Hello"}]}'`} />
+        <p className="text-xs leading-relaxed text-fg-muted">{gpuLimit ? `Ollama's default context on this Mac is ${formatContext(Math.min(ollamaDefaultContext(gpuLimit), maxContext))}.` : "Ollama picks its own default context."} Longer prompts are cut without an error. To use {formatContext(fitCtx)} in other apps, create a variant with it:</p>
+        <CodeBlock language="shell" code={`printf 'FROM ${model.id}\\nPARAMETER num_ctx ${fitCtx}\\n' | ollama create ${variant} -f /dev/stdin`} />
       </div>
     </details>}
   </div>;
@@ -154,7 +156,7 @@ function variantOf(tag: string): string {
 
 /** Published quants of this model's size and variant, with fit at the current context. */
 function QuantTable({model, context, hardware, onSelect}: {
-  model: LibraryModel; context: number; hardware: {memory_bytes: number | null; chip: string | null};
+  model: LibraryModel; context: number; hardware: HardwareProfile | null;
   onSelect: (model: LibraryModel) => void;
 }) {
   const [showAll, setShowAll] = useState(false);
@@ -198,7 +200,7 @@ function QuantTable({model, context, hardware, onSelect}: {
            <span className="data truncate">{quant}</span>
            <span className="data text-right text-fg-muted">{bytes ? (bytes / GIB).toFixed(1) : "—"}</span>
            <span className="data text-right text-fg-muted">{fit ? fit.fit.breakdown.totalNeededGB.toFixed(1) : "—"}</span>
-           <span className={"data flex items-center justify-end gap-1.5 " + (fit?.tone ?? "text-fg-subtle")}>{fit && <span className="size-1.5 rounded-full bg-current" aria-hidden />}{fit && fit.tier !== "unknown" ? `${fit.fit.headroomGB >= 0 ? "+" : "−"}${Math.abs(fit.fit.headroomGB).toFixed(1)}` : "—"}</span>
+           <span className={"data flex items-center justify-end gap-1.5 " + (fit?.tone ?? "text-fg-subtle")}>{fit && <span className="size-1.5 rounded-full bg-current" aria-hidden />}{fit?.tier === "partly_cpu" ? <span className="whitespace-nowrap font-sans" title={fit.label}>Partly CPU</span> : fit && fit.tier !== "unknown" ? `${fit.fit.headroomGB >= 0 ? "+" : "−"}${Math.abs(fit.fit.headroomGB).toFixed(1)}` : "—"}</span>
          </button>;
        })}
        {list.length > shown.length || showAll ? <button onClick={() => setShowAll(v => !v)} className="mt-1 self-start text-[12px] text-accent-text">

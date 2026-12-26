@@ -21,7 +21,7 @@ import { parseContext, parseSize, parseTagParams, parseTagQuant } from "./format
 export function tagFit(
   t: { tag: string; size: string; context: string },
   arch: ArchMeta | null,
-  hardware: { memory_bytes?: number | null } | null,
+  hardware: Parameters<typeof hardwareHint>[1],
   context: number,
 ): HardwareHint | null {
   const params_b = parseTagParams(t.tag);
