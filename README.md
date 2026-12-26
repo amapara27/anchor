@@ -30,7 +30,7 @@ It is a native macOS app (and a terminal CLI over the same database) for Apple S
 
 Anchor also owns the Ollama server lifecycle (it starts `ollama serve` on launch and stops it on quit), so you never need the menubar app or a terminal. It is built for developers, students, researchers and anyone who wants capable AI running locally. No API keys, and no automatic telemetry.
 
-**Here for the numbers?** Read how Anchor [measures performance](docs/benchmark-methodology.md) and [predicts memory fit](docs/fit-methodology.md) (KV-cache predictions average 1.9% error and never under-predict).
+**Here for the numbers?** Read how Anchor [measures performance](docs/benchmark-methodology.md) and [predicts memory fit](docs/fit-methodology.md) (in 33 checks on one Mac, KV-cache estimates were off by 1.9% on average and never too low; the checks cover the KV cache, not the whole total).
 
 ## Install
 

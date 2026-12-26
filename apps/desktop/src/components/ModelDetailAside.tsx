@@ -73,7 +73,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
         {fitCtx < context && <span className="text-[12px] text-fg-muted">model limit {formatContext(maxContext)}</span>}
       </div>
       {segments.length > 0 && <SegmentedBar segments={segments} height={6} />}
-      <p className="text-[12px] text-fg-muted"><span className="data text-fg">{totalNeededGB.toFixed(1)} GiB estimated RAM</span>{availableGB > 0 ? ` · ${hint.fit.headroomGB.toFixed(1)} GiB estimated headroom` : " · Memory capacity unknown"}</p>
+      <p className="text-[12px] text-fg-muted"><span className="data text-fg">{totalNeededGB.toFixed(1)} GiB estimated RAM</span>{hint.tier === "partly_cpu" ? " · Over the GPU memory limit, so part of it runs on the CPU" : availableGB > 0 ? ` · ${hint.fit.headroomGB.toFixed(1)} GiB estimated headroom` : " · Memory capacity unknown"}</p>
       {measured?.resident_bytes != null && measured.resident_bytes >= weightsGB * GIB && <ObservedMemory run={measured} hintModel={hintModel} hardware={hardware} />}
     </section>
     <dl className="flex flex-col border-t border-hair pt-2 text-[13px]">
