@@ -51,8 +51,9 @@ pub struct SessionConfig {
     /// Written only by the removed validation probes; kept so old sessions still export whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calibration: Option<serde_json::Value>,
+    /// Written only by the removed synthetic MLX test; kept so old sessions still export whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native: Option<super::mlx::NativeConfig>,
+    pub native: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mlx: Option<super::mlx_suite::MlxConfig>,
     /// Absent on sessions recorded before it existed; those keep the per-attempt runner check.
@@ -392,7 +393,7 @@ impl Registry {
         let rows = stmt.query_map([id], |r| r.get::<_, String>(0))?;
         let attempts = rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect::<Result<Vec<Attempt>>>()?;
         let results = crate::db::bench_session_results(&conn, id)?;
-        let mut export = EvidenceExport { session, attempts, results, derived: Recalculated { attempts: Vec::new(), scenarios: Vec::new(), native: None, mlx: None } };
+        let mut export = EvidenceExport { session, attempts, results, derived: Recalculated { attempts: Vec::new(), scenarios: Vec::new(), mlx: None } };
         export.derived = export.recalculate()?;
         Ok(export)
     }
@@ -414,8 +415,6 @@ pub struct Recalculated {
     pub attempts: Vec<AttemptMetrics>,
     pub scenarios: Vec<ScenarioMetrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub native: Option<super::mlx::NativeReport>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mlx: Option<super::mlx_suite::MlxReport>,
 }
 
@@ -436,8 +435,9 @@ impl EvidenceExport {
                 return Err(crate::Error::Ollama("invalid attempt identity or plan index".into()));
             }
         }
-        if self.session.config.protocol == super::mlx::PROTOCOL || self.session.config.native.is_some() {
-            return Ok(Recalculated { attempts:Vec::new(), scenarios:Vec::new(), native:Some(super::mlx::recalculate(self)?), mlx:None });
+        // Synthetic compute never had serving metrics; the saved events remain in the export.
+        if self.session.config.native.is_some() {
+            return Ok(Recalculated { attempts:Vec::new(), scenarios:Vec::new(), mlx:None });
         }
         let is_mlx=self.session.config.protocol==super::mlx_suite::PROTOCOL || self.session.config.mlx.is_some();
         if is_mlx && (self.session.config.protocol!=super::mlx_suite::PROTOCOL || self.session.config.mlx.as_ref().is_none_or(|m|!matches!(m.protocol_version,1|2))) {
@@ -489,6 +489,6 @@ impl EvidenceExport {
                 ttft_ms_median: median(|m| m.first_output_ms.value),
             });
         }
-        Ok(Recalculated { attempts: metrics, scenarios, native: None, mlx })
+        Ok(Recalculated { attempts: metrics, scenarios, mlx })
     }
 }

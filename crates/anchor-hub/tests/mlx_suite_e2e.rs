@@ -59,7 +59,6 @@ async fn shared_mlx_text_suite_retains_real_generation_and_replays() {
         export.results.is_empty(),
         "MLX rows are replayed views, not duplicate stored summaries"
     );
-    assert!(export.derived.native.is_none());
     let report = export.derived.mlx.as_ref().unwrap();
     assert!(report.boundaries_validated);
     assert_eq!(report.identity_unchanged, Some(true));

@@ -641,45 +641,6 @@ export interface BenchSessionSummary {
   formula_version: number;
 }
 
-export interface NativeMlxSummary {
-  session_id: string;
-  model_name: string;
-  created_at: number;
-  outcome: BenchSessionSummary["outcome"];
-  error: string | null;
-  runtime_version: string | null;
-  report: {
-    protocol_version: number;
-    prompt_tokens: number;
-    decode_steps: number;
-    planned_repeats: number;
-    completed_repeats: number;
-    boundary_checks: {name: string; passed: boolean}[];
-    boundaries_validated: boolean;
-    comparison_eligible: boolean;
-    comparability: string;
-    quality: string;
-    memory_scope: string;
-    attempts: {
-      plan_index: number;
-      kind: string;
-      is_warmup: boolean;
-      outcome: BenchSessionSummary["outcome"];
-      prompt_ns: number | null;
-      decode_ns: number | null;
-      load_ns: number | null;
-      prompt_tps: number | null;
-      decode_steps_per_second: number | null;
-      baseline_active_bytes: number | null;
-      baseline_cache_bytes: number | null;
-      peak_bytes: number | null;
-      end_active_bytes: number | null;
-      end_cache_bytes: number | null;
-      errors: string[];
-    }[];
-  };
-}
-
 export interface MlxSuiteSummary {
   session_id: string;
   model_name: string;

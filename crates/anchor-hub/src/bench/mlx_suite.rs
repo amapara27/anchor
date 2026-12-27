@@ -553,7 +553,7 @@ impl Registry {
         let handshake: Result<()> = (|| {
             let w = worker.as_mut().map_err(|e| error(e.to_string()))?;
             w.send(
-                &json!({"protocol_version":2,"mode":"suite","model_path":path,"attempts":plans}),
+                &json!({"protocol_version":2,"model_path":path,"attempts":plans}),
             )?;
             let line = w
                 .next(cancel, Instant::now() + Duration::from_secs(300))?

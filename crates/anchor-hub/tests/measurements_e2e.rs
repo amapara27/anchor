@@ -497,6 +497,13 @@ async fn measurements_survive_http_streaming_persistence_and_legacy_migration() 
     assert!(!old.derived.attempts.is_empty() && old.derived.attempts.iter().all(|m| m.validation_errors.is_empty()));
     let copy: anchor_hub::bench::evidence::EvidenceExport = serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
     assert_eq!(serde_json::to_value(copy.recalculate().unwrap()).unwrap(), serde_json::to_value(&old.derived).unwrap());
+    // So do sessions from the removed synthetic MLX test, which never had workload results.
+    rusqlite::Connection::open(fixture.scratch.join("retired-validation.db")).unwrap().execute(
+        "UPDATE benchmark_sessions SET config_json=json_set(config_json,'$.protocol','mlx_native_compute_v1','$.native',json('{\"decode_steps\":64}'))", []).unwrap();
+    let synthetic = archived.bench_evidence(&id).unwrap();
+    assert_eq!(synthetic.session.config.native.as_ref().unwrap()["decode_steps"], 64);
+    assert_eq!(synthetic.attempts.len(), old.attempts.len());
+    assert!(synthetic.derived.attempts.is_empty() && synthetic.derived.scenarios.is_empty());
 }
 
 #[tokio::test]

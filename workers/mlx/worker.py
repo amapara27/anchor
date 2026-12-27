@@ -1,4 +1,4 @@
-"""Exclusive native compute worker. stdout is versioned NDJSON; timings are not HTTP latency."""
+"""Exclusive MLX suite worker. stdout is versioned NDJSON; timings are not HTTP latency."""
 import contextlib
 from functools import partial
 import gc
@@ -124,64 +124,19 @@ def validate(mx, stream):
         raise ValueError("MLX timing/allocator boundary validation failed")
 
 
-def inference(mx, model, make_prompt_cache, stream, prompt_ids, decode_ids):
-    cache = make_prompt_cache(model)
-    if not cache or any(type(c).__name__ != "KVCache" for c in cache):
-        raise ValueError("Unsupported KV cache: native count validation requires standard KVCache")
-    prompt = mx.array([prompt_ids], dtype=mx.uint32)
-    inputs = [mx.array([[token]], dtype=mx.uint32) for token in decode_ids]
-    mx.eval(prompt, inputs)
-    mx.synchronize(stream)
-    mx.clear_cache()
-    baseline = memory(mx)
-    mx.reset_peak_memory()
-    emit("window_reset", baseline=baseline, after_reset=memory(mx), stream=str(stream))
-    start = time.perf_counter_ns() - origin
-    logits = model(prompt, cache=cache)[:, -1, :]
-    mx.eval(logits, [c.state for c in cache])
-    mx.synchronize(stream)
-    end = time.perf_counter_ns() - origin
-    emit("phase", phase="prompt", start_ns=start, end_ns=end, tokens=len(prompt_ids), cache_offsets=[c.offset for c in cache])
-    del logits
-    start = time.perf_counter_ns() - origin
-    for token in inputs:
-        logits = model(token, cache=cache)[:, -1, :]
-        mx.async_eval(logits, [c.state for c in cache])
-    mx.eval(logits, [c.state for c in cache])
-    mx.synchronize(stream)
-    end = time.perf_counter_ns() - origin
-    scoped = memory(mx)
-    sampled = time.perf_counter_ns() - origin
-    value = logits[0, 0].item()
-    emit("phase", phase="decode", start_ns=start, end_ns=end, tokens=len(decode_ids), cache_offsets=[c.offset for c in cache])
-    emit("window_end", memory=scoped, sampled_ns=sampled, finite_output=math.isfinite(value), output_probe=value)
-    if not math.isfinite(value):
-        raise ValueError("Nonfinite model output")
-    del logits, cache, prompt, inputs
-    gc.collect()
-    mx.synchronize(stream)
-
-
 def main():
     request = json.loads(sys.stdin.readline())
-    suite = request.get("mode") == "suite"
     protocol = request.get("protocol_version")
-    if protocol not in ((1, 2) if suite else (1,)):
+    if protocol not in (1, 2):
         raise ValueError("Unsupported MLX worker protocol")
     path = Path(request["model_path"]).expanduser().resolve(strict=True)
     files, config = checkpoint(path)
-    if not suite and config["model_type"] != "llama":
-        raise ValueError("The legacy synthetic validator supports Llama only; use Run suite for other models")
     text_config = config.get("text_config", config)
     capacity = next((text_config.get(key) for key in ("max_position_embeddings", "max_sequence_length", "seq_length", "max_seq_len", "n_positions")
                      if isinstance(text_config.get(key), int) and text_config[key] > 0), None)
     vocab_size = text_config.get("vocab_size", config.get("vocab_size"))
     if capacity is None or not isinstance(vocab_size, int) or vocab_size <= 0:
         raise ValueError("The checkpoint must report its context capacity and vocabulary size")
-    if not suite and (not 0 < request["prompt_tokens"] <= 2048 or not 0 < request["decode_steps"] <= 256 or not 1 <= request["repeats"] <= 10):
-        raise ValueError("Native workload exceeds the supported bounds")
-    if not suite and request["prompt_tokens"] + request["decode_steps"] > config.get("max_position_embeddings", 0):
-        raise ValueError("Native workload exceeds the checkpoint context capacity")
     with contextlib.redirect_stdout(sys.stderr):
         import mlx.core as mx
         from mlx_lm import load as mlx_load
@@ -216,55 +171,8 @@ def main():
     if json.loads(sys.stdin.readline()) != {"run": True}:
         raise ValueError("Missing frozen-plan acknowledgement")
     threading.Thread(target=watch_parent, daemon=True).start()
-    if suite:
-        from suite import run_suite
-        run_suite(request, path, files, config, identity, source_paths, mx, stream, load, make_prompt_cache)
-        return
-    steps = ["boundary_validation", "load", "warmup"] + ["native_repeat"] * request["repeats"] + ["identity_check"]
-    with mx.stream(stream):
-        for index, step in enumerate(steps):
-            if index > 0 and commands.get() != {"next": index}:
-                raise ValueError("Missing persisted-attempt acknowledgement")
-            emit("attempt_started", plan_index=index)
-            try:
-                if step == "boundary_validation":
-                    validate(mx, stream)
-                elif step == "load":
-                    mx.synchronize(stream)
-                    mx.clear_cache()
-                    baseline = memory(mx)
-                    mx.reset_peak_memory()
-                    emit("window_reset", baseline=baseline, after_reset=memory(mx), stream=str(stream))
-                    start = time.perf_counter_ns() - origin
-                    with contextlib.redirect_stdout(sys.stderr):
-                        model, tokenizer = load(str(path))
-                    mx.eval(model.parameters())
-                    mx.synchronize(stream)
-                    end = time.perf_counter_ns() - origin
-                    emit("phase", phase="load", start_ns=start, end_ns=end, tokens=0)
-                    scoped = memory(mx)
-                    emit("window_end", memory=scoped, sampled_ns=time.perf_counter_ns() - origin, finite_output=True)
-                    base_ids = tokenizer.encode("A lighthouse guides ships safely through dark water.", add_special_tokens=False)
-                    if not base_ids:
-                        raise ValueError("Tokenizer produced no synthetic input tokens")
-                    prompt_ids = [base_ids[i % len(base_ids)] for i in range(request["prompt_tokens"])]
-                    decode_ids = [base_ids[i % len(base_ids)] for i in range(request["decode_steps"])]
-                    emit("token_plan", prompt_ids=prompt_ids, decode_ids=decode_ids, prior_context_tokens=0,
-                         eos_policy="fixed synthetic inputs; no sampling or EOS stop", chat_template="not applied: native synthetic compute")
-                elif step == "identity_check":
-                    after, _ = checkpoint(path)
-                    unchanged = after == files and all(digest(p) == sources[name] for name, p in source_paths.items())
-                    emit("identity_check", unchanged=unchanged)
-                    if not unchanged:
-                        raise ValueError("Checkpoint or runtime source changed during measurement")
-                else:
-                    inference(mx, model, make_prompt_cache, stream, prompt_ids, decode_ids)
-                emit("attempt_finished", plan_index=index, outcome="completed")
-            except Exception as error:
-                emit("attempt_finished", plan_index=index, outcome="failed", error=f"{type(error).__name__}: {error}")
-                emit("session_finished", outcome="failed")
-                return
-    emit("session_finished", outcome="completed")
+    from suite import run_suite
+    run_suite(request, path, files, config, identity, source_paths, mx, stream, load, make_prompt_cache)
 
 
 if __name__ == "__main__":

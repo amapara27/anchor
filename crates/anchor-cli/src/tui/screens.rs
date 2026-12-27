@@ -229,21 +229,11 @@ fn measurement_details(report: &Value) -> String {
             workload_metrics(scenario)
         ));
     }
-    if let Some(mlx) = report["mlx"]
-        .as_object()
-        .or_else(|| report["native"].as_object())
-    {
+    if let Some(mlx) = report["mlx"].as_object() {
         if let Some(validated) = mlx.get("boundaries_validated").and_then(Value::as_bool) {
             lines.push(format!(
                 "MLX boundary checks: {}",
                 if validated { "Passed" } else { "Not validated" }
-            ));
-        }
-        if let Some((completed, planned)) =
-            mlx.get("completed_repeats").zip(mlx.get("planned_repeats"))
-        {
-            lines.push(format!(
-                "Fixed-token validation: {completed}/{planned} repeats"
             ));
         }
     }

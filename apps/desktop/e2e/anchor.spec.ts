@@ -39,7 +39,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
     const savedMlx: string[] = JSON.parse(localStorage.getItem('anchor.mlx-models')??'[]');
     const restoredMlx = mlxCatalog.filter((m:any)=>savedMlx.includes('/local/'+m.id.replaceAll('/','--'))).map((m:any)=>({name:m.id,path:'/local/'+m.id.replaceAll('/','--')}));
     const state = w.__e2e = {updateFail:true,models:options.empty?[]:models,calls:[] as any[],conversations:[] as any[],messages:{} as any,
-      runs:[] as any[],sessions:[] as any[],nativeRuns:[] as any[],mlxRows:[] as any[],mlxModels:options.emptyMlx?restoredMlx:[{name:'MLX Llama checkpoint',path:'/local/mlx-llama'}],mlxDownloadStop:false,mlxDownloadFail:false,version:'0.12',chatStop:false,compareStop:false,benchStop:false,benchFail:false,offline:options.offline??false,missing:options.missing??null,stats,presets:[{id:'default',name:'Default',system:null,num_ctx:null,temperature:null,top_p:null,model:null,created_ms:0}]};
+      runs:[] as any[],sessions:[] as any[],mlxReports:[] as any[],mlxRows:[] as any[],mlxModels:options.emptyMlx?restoredMlx:[{name:'MLX Llama checkpoint',path:'/local/mlx-llama'}],mlxDownloadStop:false,mlxDownloadFail:false,version:'0.12',chatStop:false,compareStop:false,benchStop:false,benchFail:false,offline:options.offline??false,missing:options.missing??null,stats,presets:[{id:'default',name:'Default',system:null,num_ctx:null,temperature:null,top_p:null,model:null,created_ms:0}]};
     const runFor = (model: string) => ({id:'run-'+Date.now(),model_name:model,model_digest:model,hw:{...hardware,key:'test'},
       quant:'Q8_0',suite_id:'anchor-scenarios',suite_version:6,prompt_id:'balanced',prompt_version:2,prompt_tokens:896,
       gen_tokens:1024,num_ctx:2048,repeats:1,decode_tps_median:options.noDecode?null:options.measurements?21:32,prefill_tps_median:options.measurements?1000:200,ttft_ms_median:options.measurements?80:100,
@@ -117,9 +117,8 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             const local={name:model.id,path:'/local/'+model.id.replaceAll('/','--')};state.mlxModels.push(local);return local;
           }
           case 'cancel_mlx_download':state.mlxDownloadStop=true;return;
-          case 'native_mlx_report': return null;
           case 'choose_mlx_model': return {name:'Imported Llama checkpoint',path:'/local/imported-llama'};
-          case 'mlx_suite_report': return state.nativeRuns.find((r:any)=>r.session_id===args.id);
+          case 'mlx_suite_report': return state.mlxReports.find((r:any)=>r.session_id===args.id);
           case 'mlx_leaderboard': {
             const groups: Record<string, any[]> = {};
             for(const row of state.mlxRows.filter((r:any)=>!args.promptId||r.prompt_id===args.promptId)){
@@ -138,7 +137,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             for(const [i,row] of rows.entries()){emit(args.onEvent,{kind:'scenario_started',scenario_id:row.prompt_id,num_ctx:row.num_ctx,index:i+1,total:9});emit(args.onEvent,{kind:'scenario_done',run:row,index:i+1,total:9});}
             state.mlxRows.push(...rows);
             const result={session_id:id,model_name:'MLX Llama checkpoint',outcome,error:null,runtime_version:'MLX 0.32.4 / MLX-LM 0.31.3',report:{protocol_version:1,boundaries_validated:!cancelled,boundary_checks:[{name:'Live allocation',passed:true},{name:'Peak reset with live allocations',passed:true}],identity_unchanged:cancelled?null:true,load_peak_bytes:900e6,memory:cancelled?[]:Array.from({length:21},(_,plan_index)=>({plan_index,baseline_active_bytes:600e6,baseline_cache_bytes:0,peak_bytes:1e9})),rate_status:'diagnostic',comparison_eligible:false,quality:'unchecked'}};
-            state.nativeRuns.unshift(result);
+            state.mlxReports.unshift(result);
             state.sessions.unshift({id,protocol:'mlx_worker_text_v1',model_name:result.model_name,model_key:args.modelPath,hw_key:'test',created_at:Date.now(),outcome,error:null,planned_attempts:21,recorded_attempts:cancelled?2:21,formula_version:3});
             emit(args.onEvent,{kind:'done',runs:rows});return rows;
           }
@@ -560,7 +559,6 @@ test('MLX uses the shared suite and named model picker with runtime-scoped histo
   await expect(page.getByRole('combobox',{name:'Benchmark model'})).toContainText('MLX Llama checkpoint');
   await expect(page.getByLabel('MLX model folder')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'Measure MLX',exact:true})).toHaveCount(0);
-  await expect(page.getByRole('region',{name:'Native MLX',exact:true})).toHaveCount(0);
   await page.getByRole('button',{name:'Run suite',exact:true}).click();
   await expect(page.getByRole('region',{name:'Benchmark status'})).toContainText('Preparing MLX');
   await expect(page.getByRole('combobox',{name:'Benchmark runtime'})).toBeDisabled();

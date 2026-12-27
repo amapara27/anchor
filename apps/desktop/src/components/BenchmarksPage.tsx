@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import type { BenchRepeatsMode, BenchRun, BenchRuntime, BenchSessionSummary, DownloadState, HardwareProfile, LibraryModel, NativeMlxSummary, MlxSuiteSummary } from "../types";
+import type { BenchRepeatsMode, BenchRun, BenchRuntime, BenchSessionSummary, DownloadState, HardwareProfile, LibraryModel, MlxSuiteSummary } from "../types";
 import { invoke } from "@tauri-apps/api/core";
-import { NativeMlxResults, MlxSuiteChecks } from "./MlxMeasurementChecks";
+import { MlxSuiteChecks } from "./MlxMeasurementChecks";
 import { useModels } from "../lib/useModels";
 import { useMlxModels } from "../lib/useMlxModels";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
@@ -386,24 +386,14 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
 
 function SessionEvidence({ sessions }: { sessions: BenchSessionSummary[] }) {
   const [error, setError] = useState<string | null>(null);
-  const [nativeViewed, setNativeViewed] = useState<NativeMlxSummary | null>(null);
   const [mlxViewed, setMlxViewed] = useState<MlxSuiteSummary | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
   const view = async (id: string) => {
-    if (sessions.find(s=>s.id===id)?.protocol === "mlx_worker_text_v1") {
-      if(mlxViewed?.session_id===id){setMlxViewed(null);return;}
-      setLoading(id);setError(null);
-      try{setMlxViewed(await invoke<MlxSuiteSummary>("mlx_suite_report",{id}));}catch(e){setError(String(e));}finally{setLoading(null);}
-      return;
-    }
-    if (sessions.find(s => s.id === id)?.protocol === "mlx_native_compute_v1") {
-      if (nativeViewed?.session_id === id) {setNativeViewed(null); return;}
-      setLoading(id); setError(null);
-      try {setNativeViewed(await invoke<NativeMlxSummary>("native_mlx_report", {id}));}
-      catch(e) {setError(String(e));}
-      finally {setLoading(null);}
-      return;
-    }
+    if (mlxViewed?.session_id === id) { setMlxViewed(null); return; }
+    setLoading(id); setError(null);
+    try { setMlxViewed(await invoke<MlxSuiteSummary>("mlx_suite_report", { id })); }
+    catch(e) { setError(String(e)); }
+    finally { setLoading(null); }
   };
   return <section aria-label="Execution evidence" className="mt-4 flex flex-col gap-3">
     <h3 className="text-sm font-medium">Execution evidence</h3>
@@ -415,9 +405,7 @@ function SessionEvidence({ sessions }: { sessions: BenchSessionSummary[] }) {
           <p className="mt-1 text-[11px] text-fg-muted">{s.protocol === "mlx_worker_text_v1" ? "MLX suite" : s.protocol === "mlx_native_compute_v1" ? "Native validation" : s.protocol === "ollama_calibration_serving_v1" ? "Measurement validation" : "Ollama suite"} · <span className="data">{s.recorded_attempts}/{s.planned_attempts}</span> attempts saved · {formatRelativeTime(s.created_at)}</p>
           <details className="mt-1 text-[11px] text-fg-muted"><summary className="cursor-pointer">Session details</summary><p className="data mt-1 break-all">{s.id} · formula {s.formula_version}</p>{s.error && <p className="mt-1 whitespace-pre-wrap break-words text-danger">{s.error}</p>}</details>
         </div>
-        {s.protocol === "mlx_native_compute_v1" && <GhostButton className="h-7 text-xs" disabled={loading != null} onClick={() => void view(s.id)}>{loading === s.id ? "Loading…" : nativeViewed?.session_id === s.id ? "Hide MLX result" : "View MLX result"}<span className="sr-only"> {s.id}</span></GhostButton>}
         {s.protocol === "mlx_worker_text_v1" && <GhostButton className="h-7 text-xs" disabled={loading != null} onClick={()=>void view(s.id)}>{loading===s.id ? "Loading…" : mlxViewed?.session_id===s.id ? "Hide checks" : "View checks"}<span className="sr-only"> {s.id}</span></GhostButton>}
-        {nativeViewed?.session_id === s.id && <div className="w-full py-2"><NativeMlxResults result={nativeViewed} /></div>}
         {mlxViewed?.session_id === s.id && <div className="w-full py-2"><MlxSuiteChecks result={mlxViewed} /></div>}
       </div>)}
   </section>;

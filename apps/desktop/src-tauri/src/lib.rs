@@ -834,16 +834,6 @@ async fn run_mlx_suite(
 }
 
 #[tauri::command]
-fn native_mlx_report(
-    app: AppHandle,
-    id: String,
-) -> Result<anchor_hub::bench::mlx::NativeSummary, String> {
-    registry(&app)?
-        .native_mlx_summary(&id)
-        .map_err(|e| e.to_string())
-}
-
-#[tauri::command]
 fn mlx_suite_report(
     app: AppHandle,
     id: String,
@@ -1056,7 +1046,6 @@ pub fn run() {
             cancel_mlx_download,
             choose_mlx_model,
             run_mlx_suite,
-            native_mlx_report,
             mlx_suite_report,
             mlx_suite_runs,
             mlx_leaderboard,
