@@ -6,7 +6,7 @@ import { startPromptWait, stopPromptWait, usePromptWait } from "../lib/usePrompt
 const SIZES = [4096, 16384, 32768];
 
 const sizeList = (sizes: number[]) => sizes.map(formatContext).join(", ");
-const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+export const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 /** How long the model takes to start answering a long prompt, at each context size that fits. */
 export function PromptWaitSection({ model, hardware, ollamaVersion }: {

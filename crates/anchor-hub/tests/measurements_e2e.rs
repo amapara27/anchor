@@ -727,6 +727,10 @@ async fn tool_check_scores_each_kind_of_call_and_keeps_only_finished_runs() {
     assert_eq!(registry.saved_tool_check("fixture:latest").await.unwrap().unwrap().finished_ms, check.finished_ms);
     *server.digest.lock().unwrap() = "build-2";
     assert!(registry.saved_tool_check("fixture:latest").await.unwrap().is_none());
+    let all = registry.saved_checks().await.unwrap();
+    assert_eq!(all["fixture:latest"].tool_check.as_ref().unwrap().answers.len(), 50);
+    assert!(all["fixture:latest"].prompt_wait.is_none());
+
     // Stop ends a slow answer at once, keeps nothing and frees the model.
     let slow = ToolServer::start(true, Duration::from_millis(1500), vec![]);
     let stopping = Registry::open_with_host(db.with_extension("stop.db"), slow.host.clone()).unwrap();
@@ -859,8 +863,10 @@ async fn prompt_wait_times_new_and_continued_text_and_drops_sizes_it_cannot_trus
     // That run leaves the earlier result alone, and an updated model reads as not measured.
     let saved = registry.saved_prompt_wait("fixture:latest").await.unwrap().unwrap();
     assert_eq!((saved.finished_ms, saved.sizes.len(), &saved.failed), (wait.finished_ms, 2, &wait.failed));
+    assert_eq!(registry.saved_checks().await.unwrap()["fixture:latest"].prompt_wait.as_ref().unwrap().sizes.len(), 2);
     *server.digest.lock().unwrap() = "build-2";
     assert!(registry.saved_prompt_wait("fixture:latest").await.unwrap().is_none());
+    assert!(registry.saved_checks().await.unwrap()["fixture:latest"].prompt_wait.is_none());
 
     // Stop ends a slow answer at once, keeps nothing and frees the model.
     let slow = ToolServer::serve(true, |_| { std::thread::sleep(Duration::from_millis(1500)); json!({"message":{"content":"Late"},"done":true,"prompt_eval_count":3000}) });

@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { ToolCheck, ToolCheckProgress } from "../types";
 import { recordUse } from "./lastUsed";
+import { refreshSavedChecks } from "./useSavedChecks";
 
 interface State {
   /** Model being checked, or null when idle. */
@@ -45,6 +46,7 @@ export async function startToolCheck(model: string) {
   try {
     await invoke("check_tools", { model, onEvent });
     await load(model);
+    refreshSavedChecks();
   } catch (e) {
     set({ failed: { model, message: String(e) } });
   }

@@ -688,6 +688,12 @@ export interface ToolCheck {
   answers: ToolCheckAnswer[];
 }
 
+/** Saved results for one installed build. */
+export interface SavedChecks {
+  tool_check: ToolCheck | null;
+  prompt_wait: PromptWait | null;
+}
+
 export interface ToolCheckProgress {
   done: number;
   total: number;

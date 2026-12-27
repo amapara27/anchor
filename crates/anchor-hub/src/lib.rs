@@ -211,6 +211,13 @@ pub enum Error {
 /// Convenience alias for registry results.
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// The saved results for one installed build.
+#[derive(Debug, Clone, Serialize)]
+pub struct SavedChecks {
+    pub tool_check: Option<ToolCheck>,
+    pub prompt_wait: Option<PromptWait>,
+}
+
 /// The unified registry of locally known models.
 ///
 /// Holds only the cache path and Ollama host — never a live DB connection — so a
@@ -260,6 +267,22 @@ impl Registry {
         };
         db::migrate(&mut registry.connect()?)?;
         Ok(registry)
+    }
+
+    /// Saved results for every installed build, by model name. Asks Ollama once.
+    pub async fn saved_checks(&self) -> Result<HashMap<String, SavedChecks>> {
+        let installed = ollama::installed_digests(&self.host).await?;
+        let conn = self.connect()?;
+        installed
+            .into_iter()
+            .map(|(model, digest)| {
+                let checks = SavedChecks {
+                    tool_check: db::read_tool_check(&conn, &digest, tool_check::QUESTION_SET)?,
+                    prompt_wait: db::read_prompt_wait(&conn, &digest)?,
+                };
+                Ok((model, checks))
+            })
+            .collect()
     }
 
     /// Opens a fresh connection to the cache database.

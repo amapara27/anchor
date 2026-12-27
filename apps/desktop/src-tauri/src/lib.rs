@@ -387,6 +387,12 @@ async fn saved_prompt_wait(app: AppHandle, model: String) -> Result<Option<Promp
     registry(&app)?.saved_prompt_wait(&model).await.map_err(|e| e.to_string())
 }
 
+/// Every saved check for the installed builds, for the Installed table.
+#[tauri::command]
+async fn saved_checks(app: AppHandle) -> Result<std::collections::HashMap<String, anchor_hub::SavedChecks>, String> {
+    registry(&app)?.saved_checks().await.map_err(|e| e.to_string())
+}
+
 /// Streams one assistant turn for a conversation.
 ///
 /// The DB is the source of truth: the user message is persisted first, the full
@@ -1084,6 +1090,7 @@ pub fn run() {
             measure_prompt_wait,
             stop_prompt_wait,
             saved_prompt_wait,
+            saved_checks,
             run_chat,
             stop_chat,
             rewind_to_prompt,

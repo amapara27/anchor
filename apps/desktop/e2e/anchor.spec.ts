@@ -118,6 +118,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             Object.assign(answers[45],{outcome:'wrong',prompt:'Who won the FIFA World Cup 2010?',reason:'Called stock_ticker, but no tool fits this request',calls:[{name:'stock_ticker',arguments:{company_name:'FIFA',ticker_symbol:'FIFA',exchange:'NYSE'}}]});
             state.toolChecks={...state.toolChecks,[args.model]:{model:args.model,digest:'build',question_set:'test',ollama_version:state.version,finished_ms:Date.now(),answers}};return;
           }
+          case 'saved_checks': return structuredClone(Object.fromEntries(state.models.map((m:any)=>[m.id,{tool_check:state.toolChecks?.[m.id]??null,prompt_wait:state.promptWaits?.[m.id]??null}])));
           case 'saved_prompt_wait': return structuredClone(state.promptWaits?.[args.model] ?? null);
           case 'stop_prompt_wait':state.waitStop=true;return;
           case 'measure_prompt_wait': {
@@ -1225,5 +1226,42 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await inspect(1);
     await expect(section.getByRole('button',{name:'Measure wait',exact:true})).toBeEnabled();
     await expect(section.getByRole('table')).toHaveCount(0);
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('installed table shows saved checks, sorts by them and drops them when narrow at '+width,async({page})=>{
+    await page.setViewportSize({width:1440,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    // The third model is never checked, so it stays last in both sorts.
+    await boot(page,{installed:[{},{},{id:'unchecked:1b',name:'unchecked:1b'}]});
+    await page.evaluate(([a,b])=>{
+      const state=(window as any).__e2e;
+      const check=(model:string,right:number)=>({model,digest:model,question_set:'test',ollama_version:'0.12',finished_ms:1,answers:Array.from({length:50},(_,i)=>({id:'q'+i,outcome:i<right?'right':'wrong'}))});
+      const wait=(model:string,ms:number)=>({model,digest:model,ollama_version:'0.12',finished_ms:1,failed:[],sizes:[4096,16384].map(n=>({num_ctx:n,prompt_tokens:n*0.8,first_ms:n===4096?ms/4:ms,next_ms:420,next_reused_tokens:null}))});
+      state.toolChecks={[a]:check(a,15),[b]:check(b,48)};
+      state.promptWaits={[a]:wait(a,18000),[b]:wait(b,39000)};
+    },[catalog[0].id,catalog[1].id]);
+    await page.getByRole('button',{name:'Refresh installed models'}).click();
+    const list=page.getByLabel('Installed model list'),row=(name:string)=>list.getByRole('button',{name:'Inspect '+name,exact:true});
+    const names=()=>list.getByRole('button',{name:/^Inspect /}).evaluateAll(els=>els.map(el=>el.getAttribute('aria-label')!.slice(8)));
+    const [first,second]=[catalog[0].name,catalog[1].name];
+    await expect(row(first)).toHaveAccessibleDescription(/15\/50.*18\.0 s/);
+    await expect(row('unchecked:1b').getByTitle('Not checked yet')).toHaveCount(2);
+    await expect(row(first).getByTitle('4K: 4.5 s first time, 0.4 s next turn')).toContainText('18.0 s');
+    const before=await names();
+    const tools=list.getByRole('button',{name:'Sort by tool calls, most right first'}),waits=list.getByRole('button',{name:'Sort by wait at 16K, shortest first'});
+    await tools.click();
+    expect(await names()).toEqual([second,first,'unchecked:1b']);
+    await waits.click();
+    await expect(tools).toHaveAttribute('aria-pressed','false');
+    expect(await names()).toEqual([first,second,'unchecked:1b']);
+    await waits.click();expect(await names()).toEqual(before);
+    await page.setViewportSize({width,height:900});
+    await expect(row(first).getByText('15/50')).toBeVisible({visible:width===1440});
+    await expect(waits).toBeVisible({visible:width===1440});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(await list.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await list.screenshot({path:test.info().outputPath('model-checks-'+width+'-'+theme+'.png')});
   });
 }

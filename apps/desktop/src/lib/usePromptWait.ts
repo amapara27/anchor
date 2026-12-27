@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { PromptWait } from "../types";
 import { recordUse } from "./lastUsed";
+import { refreshSavedChecks } from "./useSavedChecks";
 
 interface State {
   /** Model being measured, or null when idle. */
@@ -43,6 +44,7 @@ export async function startPromptWait(model: string, sizes: number[]) {
     const result = await invoke<PromptWait | null>("measure_prompt_wait", { model, sizes, onEvent });
     // Null means stopped, which keeps the earlier result.
     if (result) set({ saved: { ...state.saved, [model]: result } });
+    refreshSavedChecks();
   } catch (e) {
     set({ failed: { model, message: String(e) } });
   }

@@ -389,6 +389,13 @@
   .model-columns { min-width: 560px; }
   .settings-layout { grid-template-columns: minmax(0, 1fr); }
 }
+/* The two check columns appear only when the table itself has room for them. */
+.model-table { container-type: inline-size; }
+.model-columns > .model-check { display: none; }
+@container (min-width: 820px) {
+  .model-table .model-columns { grid-template-columns: minmax(140px, 1fr) 62px 56px 92px 144px 80px 104px 12px; gap: 12px; }
+  .model-columns > .model-check { display: flex; }
+}
 
 /* Honour reduced-motion: drop transitions/animations for users who ask. */
 @media (prefers-reduced-motion: reduce) {
