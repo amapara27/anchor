@@ -271,11 +271,11 @@ async fn measurements_survive_http_streaming_persistence_and_legacy_migration() 
     assert_eq!(metrics.completion_ms.value, Some(550.0));
     assert_eq!(metrics.prefill_tps.value, Some(3000.0));
     assert_eq!(metrics.decode_tps.value, Some(50.0));
-    use anchor_hub::bench::calibration::{ProbeObservation, DecodeTimingObservation, Fingerprint};
-    trace.calibration = Some(ProbeObservation {decode_timing:Some(DecodeTimingObservation {
-        model:"fixture:latest".into(), runtime_version:"0.34.4".into(),
-        runner_fingerprint:Fingerprint{sha256:"a".repeat(64)}, build_info:"b1-161755f29".into(), model_blob:"/tmp/model.gguf".into(),
-    }), ..Default::default()});
+    // Shaped like the attempts Ollama 0.34.4 sessions stored before the convention existed.
+    let observed = json!({"residency_before":null,"tokens":null,"tokenizer_error":null,"decode_timing":{
+        "model":"fixture:latest","runtime_version":"0.34.4","runner_fingerprint":{"sha256":"a".repeat(64)},
+        "build_info":"b1-161755f29","model_blob":"/tmp/model.gguf"}});
+    trace.calibration = Some(observed.clone());
     let corrected = anchor_hub::bench::evidence::recalculate(&trace, 2).unwrap();
     assert_eq!(corrected.decode_tps.value, Some(49.5));
     use anchor_hub::bench::evidence::{recalculate_with, DecodeConvention};
@@ -283,10 +283,7 @@ async fn measurements_survive_http_streaming_persistence_and_legacy_migration() 
     assert_eq!(recalculate_with(&trace, 2, Some(DecodeConvention::FirstTokenUntimed)).unwrap().decode_tps.value, Some(49.5), "no runner observation needed once the convention is recorded");
     assert_eq!(recalculate_with(&trace, 2, Some(DecodeConvention::FirstTokenTimed)).unwrap().decode_tps.value, Some(50.0), "the MLX runner times the first token");
     assert_eq!(recalculate_with(&trace, 1, Some(DecodeConvention::FirstTokenTimed)).unwrap().decode_tps.value, Some(50.0), "formula 1 ignores the convention");
-    trace.calibration = Some(ProbeObservation {decode_timing:Some(DecodeTimingObservation {
-        model:"fixture:latest".into(), runtime_version:"0.34.4".into(),
-        runner_fingerprint:Fingerprint{sha256:"a".repeat(64)}, build_info:"b1-161755f29".into(), model_blob:"/tmp/model.gguf".into(),
-    }), ..Default::default()});
+    trace.calibration = Some(observed);
     assert_eq!(corrected.first_output_ms, metrics.first_output_ms, "TTFT is unchanged by the decode calculation");
     let original_terminal = trace.events[5].clone();
     trace.events[5].kind = EventKind::Frame {bytes:br#"{"done":true,"eval_count":1,"eval_duration":1000}"#.to_vec()};
@@ -296,9 +293,9 @@ async fn measurements_survive_http_streaming_persistence_and_legacy_migration() 
     assert_eq!(one.counters.eval_duration_ns, Some(1000), "the original counter is retained");
     assert_eq!(anchor_hub::bench::evidence::recalculate(&trace, 1).unwrap().decode_tps.value, Some(1_000_000.0));
     trace.events[5] = original_terminal;
-    trace.calibration.as_mut().unwrap().decode_timing.as_mut().unwrap().build_info = "other-build".into();
+    trace.calibration.as_mut().unwrap()["decode_timing"]["build_info"] = json!("other-build");
     assert_eq!(anchor_hub::bench::evidence::recalculate(&trace, 2).unwrap().decode_tps.unavailable_reason.as_deref(), Some("decode_timing_convention_unverified"));
-    trace.calibration.as_mut().unwrap().decode_timing.as_mut().unwrap().build_info = "b1-161755f29".into();
+    trace.calibration.as_mut().unwrap()["decode_timing"]["build_info"] = json!("b1-161755f29");
     let mut mismatched = evidence.clone();
     mismatched.attempts[0] = trace.clone();
     assert_eq!(mismatched.recalculate().unwrap().attempts[0].decode_tps.unavailable_reason.as_deref(), Some("decode_timing_identity_mismatch"));
@@ -488,55 +485,18 @@ async fn measurements_survive_http_streaming_persistence_and_legacy_migration() 
     }
 
     fixture.mode.store(0, Ordering::Relaxed);
-    let calibrated = fixture.registry("calibration.db");
-    let export = calibrated.calibrate_ollama("fixture:latest", &hw, "e2e", &cancel, |_|{}).await.unwrap();
-    assert_eq!(export.session.outcome, Outcome::Completed);
-    assert_eq!(export.attempts.len(), 10);
-    assert!(export.results.is_empty(), "calibration never enters rankings");
-    assert!(calibrated.bench_history(&hw, None, 100).unwrap().is_empty());
-    let report = export.derived.calibration.as_ref().unwrap();
-    let safe = calibrated.calibration_summary(&export.session.id).unwrap();
-    let safe_json = serde_json::to_value(&safe).unwrap();
-    assert!(safe_json.get("attempts").is_none() && safe_json.get("config").is_none());
-    assert!(!serde_json::to_string(&safe).unwrap().contains("model_blob"), "GUI summaries exclude local filesystem provenance");
-    assert_eq!(safe.probe_names[0], "after_unload");
-    assert_eq!(calibrated.latest_calibration("fixture:latest", &hw.hw_key).unwrap().unwrap().session_id, export.session.id);
-    assert!(calibrated.latest_calibration("other-model", &hw.hw_key).unwrap().is_none());
-    assert!(calibrated.latest_calibration("fixture:latest", "other-machine").unwrap().is_none());
-    assert_eq!(report.engine_counters, "diagnostic");
-    assert!(export.session.config.attempts.iter().any(|p| p.scenario_id == "long_generation" && p.request.num_predict == Some(512)));
-    for (probe, metric) in report.probes.iter().zip(&export.derived.attempts) {
-        assert_eq!(probe.post_first_decode_tps, metric.decode_tps.value);
-        assert!(probe.diagnostic_decode_tps.is_some(), "raw runtime rates remain available separately");
-        assert_eq!(probe.diagnostic_prefill_tps, metric.prefill_tps.value);
-    }
-    assert!(report.probes.iter().all(|p| p.input_count == "unverified"), "a fixture cannot calibrate a real tokenizer");
-    assert!(report.probes.iter().any(|p| p.finish == "length_count_mismatch"), "a claimed length stop must match its declared cap");
-    assert!(export.derived.attempts.iter().all(|m| m.counter_status == "diagnostic"));
-    let mut roundtrip: anchor_hub::bench::evidence::EvidenceExport = serde_json::from_slice(&serde_json::to_vec(&export).unwrap()).unwrap();
-    roundtrip.derived.calibration = None;
-    assert_eq!(serde_json::to_value(roundtrip.recalculate().unwrap()).unwrap(), serde_json::to_value(&export.derived).unwrap());
-    roundtrip.session.config.calibration.as_mut().unwrap().protocol_version += 1;
-    assert!(roundtrip.recalculate().is_err(), "unknown calibration protocols cannot inherit verification");
-
-    fixture.mode.store(4, Ordering::Relaxed);
-    let failed_calibration = calibrated.calibrate_ollama("fixture:latest", &hw, "e2e", &cancel, |_|{}).await.unwrap();
-    assert_eq!(failed_calibration.session.outcome, Outcome::Failed);
-    assert_eq!(failed_calibration.attempts.len(), 10, "failed probes do not silently shrink the fixed plan");
-    assert!(failed_calibration.attempts.iter().any(|a| a.outcome == Outcome::Invalid));
-    assert!(failed_calibration.results.is_empty());
-    let stop = AtomicBool::new(true);
-    let cancelled_calibration = calibrated.calibrate_ollama("fixture:latest", &hw, "e2e", &stop, |_|{}).await.unwrap();
-    assert_eq!(cancelled_calibration.session.outcome, Outcome::Cancelled);
-    assert!(cancelled_calibration.attempts.is_empty());
-    fixture.mode.store(0, Ordering::Relaxed);
-    let drifted = calibrated.calibrate_ollama("fixture:latest", &hw, "e2e", &cancel, |p| {
-        if let BenchProgress::Status {message} = p {
-            if message == "calibrating identical_repeat" { fixture.mode.store(8, Ordering::Relaxed); }
-        }
-    }).await.unwrap();
-    assert_eq!(drifted.session.outcome, Outcome::Failed);
-    assert!(drifted.session.error.as_deref().unwrap().contains("identity changed"));
+    // Sessions saved by the removed validation probes still list, open, export whole and replay.
+    let archived = fixture.registry("retired-validation.db");
+    archived.run_benchmark("fixture:latest", &hw, "e2e", RepeatsMode::Fast, Some("classify"), &cancel, |_|{}).await.unwrap();
+    let id = archived.bench_sessions(1).unwrap().remove(0).id;
+    rusqlite::Connection::open(fixture.scratch.join("retired-validation.db")).unwrap().execute(
+        "UPDATE benchmark_sessions SET config_json=json_set(config_json,'$.protocol','ollama_calibration_serving_v1','$.calibration',json('{\"protocol_version\":1,\"server_pid\":7}'))", []).unwrap();
+    let old = archived.bench_evidence(&id).unwrap();
+    assert_eq!(archived.bench_session_summaries(1).unwrap()[0].protocol, "ollama_calibration_serving_v1");
+    assert_eq!(old.session.config.calibration.as_ref().unwrap()["server_pid"], 7);
+    assert!(!old.derived.attempts.is_empty() && old.derived.attempts.iter().all(|m| m.validation_errors.is_empty()));
+    let copy: anchor_hub::bench::evidence::EvidenceExport = serde_json::from_slice(&serde_json::to_vec(&old).unwrap()).unwrap();
+    assert_eq!(serde_json::to_value(copy.recalculate().unwrap()).unwrap(), serde_json::to_value(&old.derived).unwrap());
 }
 
 #[tokio::test]

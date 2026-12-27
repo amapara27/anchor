@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
-import type { BenchRepeatsMode, BenchRun, BenchRuntime, BenchSessionSummary, CalibrationSummary, DownloadState, HardwareProfile, LibraryModel, NativeMlxSummary, MlxSuiteSummary } from "../types";
+import type { BenchRepeatsMode, BenchRun, BenchRuntime, BenchSessionSummary, DownloadState, HardwareProfile, LibraryModel, NativeMlxSummary, MlxSuiteSummary } from "../types";
 import { invoke } from "@tauri-apps/api/core";
-import { CalibrationPanel, CalibrationResults } from "./CalibrationPanel";
 import { NativeMlxResults, MlxSuiteChecks } from "./MlxMeasurementChecks";
 import { useModels } from "../lib/useModels";
 import { useMlxModels } from "../lib/useMlxModels";
@@ -149,9 +148,8 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
     run,
     stop,
     load,
-    calibrating, calibration, calibrationProgress, calibrationError, calibrationLoading, calibrate,
   } = useBenchmarks(modelId,runtime);
-  useEffect(() => { onBusy?.(running || calibrating); }, [running, calibrating, onBusy]);
+  useEffect(() => { onBusy?.(running); }, [running, onBusy]);
   const mlxSession=sessions.find(s=>s.protocol==="mlx_worker_text_v1" && (s.model_key ?? s.model_name)===modelId);
   const suiteSession = sessions.find(s => (s.model_key ?? s.model_name) === modelId &&
     (!runState || runStartedAt == null || s.created_at >= runStartedAt) &&
@@ -279,7 +277,6 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
           profile={profile}
           running={running}
           stopping={stopping}
-          calibrating={calibrating}
           repeatsMode={repeatsMode}
           setRepeatsMode={setRepeatsMode}
           onRun={() => modelId && run(modelId, repeatsMode)}
@@ -367,10 +364,6 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
         </div>
       )}
 
-      {runtime === "ollama" && <CalibrationPanel modelId={installed.some(m => m.id === modelId) ? modelId : null} result={calibration} running={calibrating} busy={running}
-        loading={calibrationLoading} progress={calibrationProgress} error={calibrationError}
-        onRun={() => modelId && calibrate(modelId)} onStop={stop} />}
-
       {runtime === "mlx" && <details className="group border-t border-hair pt-4">
         <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-fg-muted hover:text-fg [&::-webkit-details-marker]:hidden"><ChevronRightIcon className="size-3.5 transition-transform group-open:rotate-90" />Measurement checks</summary>
         <div className="mt-3">{mlxChecks ? <MlxSuiteChecks result={mlxChecks} /> : <p className="text-xs text-fg-muted">Checks run automatically with the suite.</p>}</div>
@@ -393,7 +386,6 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
 
 function SessionEvidence({ sessions }: { sessions: BenchSessionSummary[] }) {
   const [error, setError] = useState<string | null>(null);
-  const [viewed, setViewed] = useState<CalibrationSummary | null>(null);
   const [nativeViewed, setNativeViewed] = useState<NativeMlxSummary | null>(null);
   const [mlxViewed, setMlxViewed] = useState<MlxSuiteSummary | null>(null);
   const [loading, setLoading] = useState<string | null>(null);
@@ -412,11 +404,6 @@ function SessionEvidence({ sessions }: { sessions: BenchSessionSummary[] }) {
       finally {setLoading(null);}
       return;
     }
-    if (viewed?.session_id === id) { setViewed(null); return; }
-    setLoading(id); setError(null);
-    try { setViewed(await invoke<CalibrationSummary>("calibration_report", { id })); }
-    catch(e) { setError(String(e)); }
-    finally { setLoading(null); }
   };
   return <section aria-label="Execution evidence" className="mt-4 flex flex-col gap-3">
     <h3 className="text-sm font-medium">Execution evidence</h3>
@@ -428,10 +415,8 @@ function SessionEvidence({ sessions }: { sessions: BenchSessionSummary[] }) {
           <p className="mt-1 text-[11px] text-fg-muted">{s.protocol === "mlx_worker_text_v1" ? "MLX suite" : s.protocol === "mlx_native_compute_v1" ? "Native validation" : s.protocol === "ollama_calibration_serving_v1" ? "Measurement validation" : "Ollama suite"} · <span className="data">{s.recorded_attempts}/{s.planned_attempts}</span> attempts saved · {formatRelativeTime(s.created_at)}</p>
           <details className="mt-1 text-[11px] text-fg-muted"><summary className="cursor-pointer">Session details</summary><p className="data mt-1 break-all">{s.id} · formula {s.formula_version}</p>{s.error && <p className="mt-1 whitespace-pre-wrap break-words text-danger">{s.error}</p>}</details>
         </div>
-        {s.protocol === "ollama_calibration_serving_v1" && <GhostButton className="h-7 text-xs" disabled={loading != null} onClick={() => void view(s.id)}>{loading === s.id ? "Loading…" : viewed?.session_id === s.id ? "Hide checks" : "View checks"}<span className="sr-only"> {s.id}</span></GhostButton>}
         {s.protocol === "mlx_native_compute_v1" && <GhostButton className="h-7 text-xs" disabled={loading != null} onClick={() => void view(s.id)}>{loading === s.id ? "Loading…" : nativeViewed?.session_id === s.id ? "Hide MLX result" : "View MLX result"}<span className="sr-only"> {s.id}</span></GhostButton>}
         {s.protocol === "mlx_worker_text_v1" && <GhostButton className="h-7 text-xs" disabled={loading != null} onClick={()=>void view(s.id)}>{loading===s.id ? "Loading…" : mlxViewed?.session_id===s.id ? "Hide checks" : "View checks"}<span className="sr-only"> {s.id}</span></GhostButton>}
-        {viewed?.session_id === s.id && <div className="w-full py-2"><CalibrationResults result={viewed} initiallyExpanded /></div>}
         {nativeViewed?.session_id === s.id && <div className="w-full py-2"><NativeMlxResults result={nativeViewed} /></div>}
         {mlxViewed?.session_id === s.id && <div className="w-full py-2"><MlxSuiteChecks result={mlxViewed} /></div>}
       </div>)}
@@ -480,7 +465,6 @@ function RunSetupCard({
   profile,
   running,
   stopping,
-  calibrating,
   repeatsMode,
   setRepeatsMode,
   onRun,
@@ -498,7 +482,6 @@ function RunSetupCard({
   profile: HardwareProfile | null;
   running: boolean;
   stopping: boolean;
-  calibrating: boolean;
   repeatsMode: BenchRepeatsMode;
   setRepeatsMode: (m: BenchRepeatsMode) => void;
   onRun: () => void;
@@ -506,7 +489,7 @@ function RunSetupCard({
 }) {
   const ollamaDownloading = runtime === "ollama" && (ollamaDownload?.status === "downloading" || ollamaDownload?.status === "verifying");
   const ollamaReady = ollamaModels.some(m => m.id === modelId && m.status === "installed");
-  const locked = running || calibrating || mlx.download != null || ollamaDownloading;
+  const locked = running || mlx.download != null || ollamaDownloading;
   const mlxOptions = [
     ...mlx.catalog.map(m => ({value: m.id, label: m.name, group: "Suggested for MLX", ready: m.path != null, bytes: m.files.reduce((n, f) => n + f.bytes, 0)})),
     ...mlx.models.filter(m => !mlx.catalog.some(c => c.path === m.path)).map(m => ({value: m.path, label: m.name.replace(/^.*\//, "").replaceAll("-", " "), group: "Local models", ready: true, bytes: 0})),

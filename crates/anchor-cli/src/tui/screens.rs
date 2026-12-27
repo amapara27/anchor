@@ -247,21 +247,6 @@ fn measurement_details(report: &Value) -> String {
             ));
         }
     }
-    if let Some(probes) = report["calibration"]["probes"].as_array() {
-        lines.push(format!(
-            "Ollama measurement validation · {} probes",
-            probes.len()
-        ));
-        for probe in probes {
-            lines.push(format!(
-                "  {} · input {} · cache {} · finish {}",
-                string(probe, "outcome"),
-                string(probe, "input_count"),
-                string(probe, "cache"),
-                string(probe, "finish")
-            ));
-        }
-    }
     if lines.is_empty() {
         lines.push("No workload measurements recorded.".into());
     }

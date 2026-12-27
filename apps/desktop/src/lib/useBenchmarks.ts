@@ -5,7 +5,7 @@
 // from a superseded run so a stale stream can't overwrite fresh state.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { BenchProgress, BenchRepeatsMode, BenchRun, BenchSessionSummary, CalibrationSummary, MatchQuality, BenchRuntime } from "../types";
+import type { BenchProgress, BenchRepeatsMode, BenchRun, BenchSessionSummary, MatchQuality, BenchRuntime } from "../types";
 import { HEADLINE_SCENARIO, SCENARIOS_BY_COST, SUITE_ID } from "./scenarios";
 import { MEASUREMENTS_EVENT } from "./useMeasurements";
 import { recordUse } from "./lastUsed";
@@ -80,53 +80,7 @@ export function useBenchmarks(modelId: string | null, runtime: BenchRuntime = "o
   const runId = useRef(0);
   const active = useRef(false);
   const loadId = useRef(0);
-  const [calibrating, setCalibrating] = useState(false);
-  const [calibration, setCalibration] = useState<CalibrationSummary | null>(null);
-  const [calibrationProgress, setCalibrationProgress] = useState<string | null>(null);
-  const [calibrationError, setCalibrationError] = useState<string | null>(null);
-  const [calibrationLoading, setCalibrationLoading] = useState(false);
-  useEffect(() => {
-    let cancelled = false;
-    setCalibration(current => current?.model_name === modelId ? current : null);
-    if (!modelId || runtime !== "ollama") { setCalibration(null); setCalibrationLoading(false); return; }
-    setCalibrationLoading(true);
-    invoke<CalibrationSummary | null>("latest_calibration", { model: modelId })
-      .then(result => { if (!cancelled) setCalibration(result); })
-      .catch(e => { if (!cancelled) setCalibrationError(`Could not load the saved check. ${String(e)}`); })
-      .finally(() => { if (!cancelled) setCalibrationLoading(false); });
-    return () => { cancelled = true; };
-  }, [modelId, runtime, version]);
-
-  useEffect(() => { setCalibrationError(null); setCalibrationProgress(null); setScenarios([]); setWaveform([]); setError(null); setRunState(null); setRunStartedAt(null); }, [modelId, runtime]);
-
-  const calibrate = useCallback((id: string) => {
-    if (active.current) return;
-    active.current = true;
-    const myRun = ++runId.current;
-    setCalibrating(true);
-    setStopping(false);
-    setCalibration(null);
-    setCalibrationError(null);
-    setCalibrationProgress("Preparing Ollama…");
-    const channel = new Channel<BenchProgress>();
-    channel.onmessage = event => {
-      if (runId.current === myRun && event.kind === "status") setCalibrationProgress(event.message);
-    };
-    invoke<CalibrationSummary | null>("calibrate_model", { model: id, onEvent: channel })
-      .then(result => {
-        if (runId.current !== myRun) return;
-        setCalibration(result);
-        setCalibrationProgress(result ? null : "Stopped before any checks began.");
-      })
-      .catch(e => { if (runId.current === myRun) { setCalibrationError(`Validation could not finish. ${String(e)}`); setCalibrationProgress(null); } })
-      .finally(() => {
-        if (runId.current !== myRun) return;
-        active.current = false;
-        setCalibrating(false);
-        setStopping(false);
-        setVersion(v => v + 1);
-      });
-  }, []);
+  useEffect(() => { setScenarios([]); setWaveform([]); setError(null); setRunState(null); setRunStartedAt(null); }, [modelId, runtime]);
 
   /** Loads results, optionally filtered to one suite/scenario/context.
    *  `id: null` ranks every benchmarked model against every other one — the
@@ -314,11 +268,5 @@ export function useBenchmarks(modelId: string | null, runtime: BenchRuntime = "o
     run,
     stop,
     load,
-    calibrating,
-    calibration,
-    calibrationProgress,
-    calibrationError,
-    calibrationLoading,
-    calibrate,
   };
 }

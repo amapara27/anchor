@@ -85,7 +85,6 @@ The headline numbers are **decode speed after the first token** and **TTFT**, th
 </picture>
 
 - **Evidence, not just numbers.** Every session keeps its configuration, raw events, warmups and failed or cancelled attempts. Missing measurements stay unavailable instead of showing as zero.
-- **Measurement validation.** One click checks token counts, cache reuse and response completion against what the runtime reports.
 - **MLX in the same flow.** On Apple Silicon with [uv](https://docs.astral.sh/uv/), choose **MLX → model → Download model → Run suite**. Anchor verifies pinned checksums and builds the locked worker environment. 64 paired catalog entries span Ollama and MLX, including Qwen 3–3.8, Gemma 3/4 and Ministral 3.
 
 <picture>

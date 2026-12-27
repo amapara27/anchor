@@ -134,14 +134,7 @@ try {
         assert(sessions.length >= 2 && sessions.every(s => runtime === 'mlx' ? s.protocol.startsWith('mlx_') : !s.protocol.startsWith('mlx_')));
         const evidence = await run(['bench', 'export', sessions[0].id, '--include-content']);
         await run(['bench', 'report', sessions[0].id, '--json']);
-        if (runtime === 'ollama') {
-            await run(['bench', 'validate', model, '--json']);
-            const all = await run(['bench', 'sessions', '--json']);
-            const validation = all.find(s => s.id !== sessions[0].id && s.protocol.includes('calibration'));
-            assert(validation); await run(['bench', 'report', validation.id, '--json']);
-        } else {
-            assert(evidence.derived.mlx); assert.equal(evidence.session.outcome, 'completed');
-        }
+        if (runtime === 'mlx') { assert(evidence.derived.mlx); assert.equal(evidence.session.outcome, 'completed'); }
         evidence.derived.attempts = []; evidence.derived.scenarios = [];
         const file = path.join(scratch, 'replay.json'); await writeFile(file, JSON.stringify(evidence));
         const replay = await run(['bench', 'replay', file]);

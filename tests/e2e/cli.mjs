@@ -286,8 +286,6 @@ try {
     await writeFile(path.join(bin, 'system_profiler'), '#!/bin/sh\ncat <<\'JSON\'\n' + JSON.stringify(profile) + '\nJSON\n', { mode: 0o755 });
     await run(['settings', 'hardware', '--refresh', '--json'], { json: true, extraEnv });
     const scenarios = await run(['bench', 'scenarios', '--json'], { json: true });
-    await run(['bench', 'calibrate', '--help']);
-    await run(['bench', 'validate', '--help']);
     assert.equal(scenarios.length, 9);
     assert.equal(new Set(scenarios.map(s => s.id)).size, 9);
     assert(scenarios.every(s => s.num_ctx >= s.prompt_tokens + s.gen_tokens));

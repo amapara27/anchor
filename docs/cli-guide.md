@@ -64,8 +64,7 @@ anchor bench top --scenario balanced        # rank every model on one workload
 anchor bench sessions                       # includes failed/cancelled executions
 anchor bench export SESSION_ID --include-content > evidence.json
 anchor bench replay evidence.json           # offline recalculation from raw evidence
-anchor bench validate llama3.2:1b           # validate Ollama measurements (alias: calibrate)
-anchor bench report SESSION_ID              # saved settings and validation reports
+anchor bench report SESSION_ID              # saved settings and recorded checks
 anchor storage scan
 anchor settings server --start
 ```

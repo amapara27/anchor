@@ -123,17 +123,17 @@ Values are stored in bytes and shown in binary units (MiB/GiB). CPU, GPU and all
 | Layer | What is checked | Limit |
 |---|---|---|
 | Collector fixtures | Streaming timing, fragmented and empty frames, reasoning, cache arithmetic, malformed or missing counters, cancellation, persistence and export replay | Validates the math, not GPU execution |
-| Desktop workflows | Browser and native macOS tests drive selection, run/stop, saved results and validation reports through real IPC | Mocked runtimes aren't performance data |
-| Installed Ollama | Tokenizer, cache and completion probes; short, long and long-input generation; formula arithmetic and replay | Scoped to the tested build and models |
+| Desktop workflows | Browser and native macOS tests drive selection, run/stop, saved results and MLX check reports through real IPC | Mocked runtimes aren't performance data |
+| Installed Ollama | Real generations, one-token timing, formula arithmetic and replay | Scoped to the tested build and models |
 | Native MLX | Allocator reset/peak probes, stream completion, real text generation, sampled-ID conservation, cache freshness, checkpoint identity, replay | No overhead or quality checks |
 
-**Benchmarks → Measurement validation → Validate measurements** runs ten fixed requests on Ollama (eleven when the model supports reasoning): fresh, repeated, shared-prefix and changed-prefix prompts; a one-token cap; a natural stop; Unicode; short (128), long (512) and long-input (128) generations, each after an unload; and optional reasoning (256). It saves its own session and never creates leaderboard rows or certifies other sessions. MLX's checks run automatically with every suite. A failed check suppresses the affected rates and keeps the reason.
+MLX's checks run automatically with every suite. A failed check suppresses the affected rates and keeps the reason.
 
 ## What has been checked live
 
 All on an Apple M4. Raw exports stay local under the gitignored `.internal/benchmarking/` and are not distributed.
 
-**Ollama 0.34.4** (llama3.2:1b Q8_0 and qwen3.5:9b Q4_K_M, model and runner binaries hashed):
+**Ollama 0.34.4** (llama3.2:1b Q8_0 and qwen3.5:9b Q4_K_M, model and runner binaries hashed), recorded with validation probes that Anchor no longer includes:
 
 | Check | Observation |
 |---|---|
@@ -170,17 +170,14 @@ Ollama's KV-cache precision and flash-attention settings are unknown when the se
 
 ## Inspect and reproduce a result
 
-Use **Run history** for executions and **View checks** for validation reports in the app. From the CLI:
+Use **Run history** for executions and **View checks** for MLX check reports in the app. From the CLI:
 
 ```sh
 anchor bench export SESSION_ID --include-content > evidence.json   # may contain prompts, outputs and local paths
 anchor bench replay evidence.json                                  # recalculate from raw evidence
-node tools/calibrate-phase-rates.mjs evidence.json                 # independent arithmetic check
-anchor bench calibrate llama3.2:1b --output ./calibration          # isolated validation session
-node tools/calibrate-ollama.mjs ./calibration/SESSION_ID.json
 ```
 
-The Node checks need `target/debug/anchor` (`cargo build -p anchor-cli`). Replay ignores exported derived values and recomputes from raw frames using the recorded formula version. It checks structure and arithmetic; it can't prove edited JSON came from real hardware. Stop and graceful failures keep finalized evidence; a hard kill can lose the in-flight attempt.
+Replay ignores exported derived values and recomputes from raw frames using the recorded formula version. It checks structure and arithmetic; it can't prove edited JSON came from real hardware. Stop and graceful failures keep finalized evidence; a hard kill can lose the in-flight attempt.
 
 **Versions.** Current sessions use evidence record 1, formula 3, method 6 and prompt catalog 2. Evidence from formulas 1 and 2 still replays with its original arithmetic. Method 5 allowed prompt-cache hits between repeats, so its TTFT reads too low. Older methods stay in history with a legacy label and are excluded from current rankings. Any change to formulas, workload shape, context or repeat policy needs a new method version; prompt text changes need a new prompt-catalog version.
 

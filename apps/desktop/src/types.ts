@@ -641,40 +641,6 @@ export interface BenchSessionSummary {
   formula_version: number;
 }
 
-export interface CalibrationSummary {
-  session_id: string;
-  model_name: string;
-  runtime_version: string | null;
-  created_at: number;
-  outcome: "running" | "completed" | "failed" | "cancelled" | "timed_out" | "invalid";
-  error: string | null;
-  planned_attempts: number;
-  probe_names: string[];
-  report: {
-    protocol_version: number;
-    engine_counters: string;
-    phase_timing: string;
-    quality: string;
-    reasoning_support: string;
-    scope: string;
-    probes: {
-      attempt_id: string;
-      outcome: CalibrationSummary["outcome"];
-      input_count: string;
-      cache: string;
-      finish: string;
-      stream: string;
-      visible_tokens: number | null;
-      reasoning_tokens: number | null;
-      output_count: string;
-      diagnostic_prefill_tps?: number | null;
-      diagnostic_decode_tps?: number | null;
-      post_first_decode_tps?: number | null;
-      post_first_decode_unavailable_reason?: string | null;
-    }[];
-  };
-}
-
 export interface NativeMlxSummary {
   session_id: string;
   model_name: string;

@@ -11,7 +11,6 @@
 //! timing, allocator scopes and replay in [`mlx`], outside serving rankings.
 
 mod prompts;
-pub mod calibration;
 pub mod evidence;
 pub mod mlx;
 pub mod mlx_catalog;
@@ -417,11 +416,6 @@ impl Registry {
         let plan = &session.config.attempts[plan_index];
         let mut attempt = self.begin_bench_attempt(session, plan_index)?;
         attempt.env_start = Some(capture_env(self, &plan.request.model).await);
-        if session.config.calibration.is_some() {
-            attempt.calibration = Some(calibration::ProbeObservation {
-                residency_before: status::running(self).await.ok(), ..Default::default()
-            });
-        }
         attempt.wall_start_ms = now_ms();
         let mut sampler = LiveSampler::new();
         let generation = ollama::generate_recorded(&self.host, &plan.request, cancel, |_| {
@@ -473,18 +467,6 @@ impl Registry {
             }
         }
         attempt.error = failure.as_ref().map(ToString::to_string);
-        if let (Some(identity), Some(observation)) = (&session.config.calibration, &mut attempt.calibration) {
-            if failure.is_none() {
-                match calibration::tokenize(self, identity, &plan.request, &attempt.events).await {
-                    Ok(tokens) => observation.tokens = Some(tokens),
-                    Err(e) => observation.tokenizer_error = Some(e.to_string()),
-                }
-            }
-        }
-        if failure.is_none() && session.formula_version >= 2 {
-            let timing = calibration::observe_decode_timing(self, session.config.runtime_version.as_deref(), &plan.request.model, cancel).await;
-            if let Some(timing) = timing { attempt.calibration.get_or_insert_with(Default::default).decode_timing = Some(timing); }
-        }
         self.finish_bench_attempt(&attempt)?;
         if let Some(error) = failure { return Err(error); }
         let metrics = evidence::recalculate_with(&attempt, session.formula_version, session.config.decode_convention)?;

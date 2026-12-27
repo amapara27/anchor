@@ -96,16 +96,8 @@ pub enum Cmd {
     },
     /// Recalculate metrics from an evidence JSON file, without a runtime or database.
     Replay { path: std::path::PathBuf },
-    /// Inspect saved session details and measurement validation without new probes.
+    /// Inspect saved session details and recorded checks.
     Report { id: String },
-    /// Probe the installed Ollama build and record which counters are verified.
-    #[command(name = "validate", alias = "calibrate")]
-    Calibrate {
-        model: String,
-        /// Use an isolated database here and save the full synthetic-probe evidence JSON.
-        #[arg(long)]
-        output: Option<std::path::PathBuf>,
-    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -218,78 +210,6 @@ pub async fn run(cmd: Cmd, json: bool) -> Result<(), String> {
             let export: anchor_hub::bench::evidence::EvidenceExport =
                 serde_json::from_slice(&raw).map_err(|e| e.to_string())?;
             print_json(&export.recalculate().map_err(|e| e.to_string())?)
-        }
-        Cmd::Calibrate { model, output } => {
-            let cancel = crate::cancel_flag();
-            let _work = registry()?.try_work_lock().map_err(|e| e.to_string())?;
-            crate::prepare_server(&cancel).await?;
-            let dir = match &output {
-                Some(dir) => dir.clone(),
-                None => crate::data_dir()?,
-            };
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let registry =
-                anchor_hub::Registry::open(dir.join("registry.db")).map_err(|e| e.to_string())?;
-            let profile = anchor_system::Profiler::new(dir.join("hardware.json"))
-                .get()
-                .map_err(|e| e.to_string())?;
-            let install = anchor_hub::install_id(&dir).map_err(|e| e.to_string())?;
-            let export = registry
-                .calibrate_ollama(
-                    &model,
-                    &HwIdentity::from_profile(&profile),
-                    &install,
-                    &cancel,
-                    |p| {
-                        if let BenchProgress::Status { message } = p {
-                            eprintln!("{message}");
-                        }
-                    },
-                )
-                .await
-                .map_err(|e| e.to_string())?;
-            if output.is_some() {
-                let path = dir.join(format!("{}.json", export.session.id));
-                std::fs::write(
-                    &path,
-                    serde_json::to_vec_pretty(&export).map_err(|e| e.to_string())?,
-                )
-                .map_err(|e| e.to_string())?;
-                eprintln!("Evidence: {}", path.display());
-            }
-            if json {
-                print_json(&export.derived)?;
-            } else {
-                println!(
-                    "Session {} · {:?}",
-                    export.session.id, export.session.outcome
-                );
-                for probe in &export.derived.calibration.as_ref().unwrap().probes {
-                    println!(
-                        "{}: {:?} · input {} · cache {} · finish {} · {}",
-                        probe.attempt_id,
-                        probe.outcome,
-                        probe.input_count,
-                        probe.cache,
-                        probe.finish,
-                        probe.stream
-                    );
-                }
-                println!("Engine counts and phase rates are runtime-reported; see the evidence report for verified counts and timing limits.");
-            }
-            if export.session.outcome != anchor_hub::bench::evidence::Outcome::Completed
-                || export.derived.calibration.as_ref().is_some_and(|r| {
-                    r.probes
-                        .iter()
-                        .any(|p| p.input_count == "mismatch" || p.finish == "length_count_mismatch")
-                })
-            {
-                return Err(format!(
-                    "calibration has failures; evidence retained in {}",
-                    export.session.id
-                ));
-            }
-            Ok(())
         }
         Cmd::Samples {
             run_id,

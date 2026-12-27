@@ -53,7 +53,7 @@ Each pass reports its scope (`passed-full`, `passed-cli-full`, `passed-fixtures`
 | `browser` | React workflows, recovery, keyboard, light/dark and 800–1440 px layouts (mocked IPC) |
 | `native` | Real WKWebView → IPC → Rust → SQLite, persistence across relaunch, GUI/CLI lock contention |
 | `discovery` | Published Ollama library → ranged GGUF header → stored architecture cache |
-| `ollama` | Isolated Ollama: real generations, measurement validation, evidence replay |
+| `ollama` | Isolated Ollama: real generations, evidence replay |
 | `mlx` / `cli-mlx` / `cli-ollama` | Clean download with cancel and retry, all nine workloads, history and replay through the GUI or CLI |
 | `release` | Release script refuses missing credentials; updater config is public-only |
 
@@ -62,7 +62,7 @@ Each pass reports its scope (`passed-full`, `passed-cli-full`, `passed-fixtures`
 | Area | Owners |
 |---|---|
 | Memory fit | `crates/anchor-core/src/fit.rs`, mirrored in `apps/desktop/src/lib/kv.ts` + `fit.ts`; references in `tests/e2e/fixtures/fit.json`; live check `kv.verify.ts` ([fit methodology](fit-methodology.md)) |
-| Benchmarks | `crates/anchor-hub/src/bench/` (`mod.rs`, `prompts.rs`, `evidence.rs`, `calibration.rs`), `mlx.rs`, `workers/mlx/` ([benchmark methodology](benchmark-methodology.md)) |
+| Benchmarks | `crates/anchor-hub/src/bench/` (`mod.rs`, `prompts.rs`, `evidence.rs`), `mlx.rs`, `workers/mlx/` ([benchmark methodology](benchmark-methodology.md)) |
 | Models and library | `anchor-hub` `library.rs`, `gguf.rs`, `ollama.rs`; frontend `ModelsHub`, `BrowsePage`, `useModels` |
 | Chat and compare | `anchor-hub` `chat.rs`, `Registry::compare_cancellable`; CLI `chat.rs` |
 | Persistence | `anchor-hub` `db.rs` (append-only `V*` migrations) |

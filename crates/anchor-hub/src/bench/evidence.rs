@@ -48,8 +48,9 @@ pub struct SessionConfig {
     pub cache_policy: String,
     pub counter_calibration: String,
     pub attempts: Vec<PlannedAttempt>,
+    /// Written only by the removed validation probes; kept so old sessions still export whole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub calibration: Option<super::calibration::CalibrationIdentity>,
+    pub calibration: Option<serde_json::Value>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native: Option<super::mlx::NativeConfig>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -128,8 +129,9 @@ pub struct Attempt {
     pub events: Vec<RawEvent>,
     pub outcome: Outcome,
     pub error: Option<String>,
+    /// Read-only: Ollama 0.34.4 attempts stored before [`DecodeConvention`] keep their timer check here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub calibration: Option<super::calibration::ProbeObservation>,
+    pub calibration: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -163,6 +165,18 @@ pub struct AttemptMetrics {
     pub decode_tps: Metric,
     pub prefill_tps: Metric,
     pub validation_errors: Vec<String>,
+}
+
+/// The runner check recorded with attempts older than [`DecodeConvention`].
+fn decode_timing(attempt: &Attempt) -> Option<&serde_json::Value> {
+    attempt.calibration.as_ref()?.get("decode_timing").filter(|v| !v.is_null())
+}
+
+fn has_post_first_decode_clock(attempt: &Attempt) -> bool {
+    decode_timing(attempt).is_some_and(|o|
+        o["runtime_version"] == "0.34.4" && o["build_info"] == "b1-161755f29"
+            && o["runner_fingerprint"]["sha256"].as_str().is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+            && o["model_blob"].as_str().is_some_and(|p| std::path::Path::new(p).is_absolute()))
 }
 
 fn diagnostic_status() -> String { "diagnostic".into() }
@@ -259,7 +273,7 @@ pub fn recalculate_with(attempt: &Attempt, formula_version: u32, convention: Opt
             (Some(n), Some(FirstTokenTimed)) => rate(Some(n), counters.eval_duration_ns),
             (Some(n), Some(FirstTokenUntimed)) => rate(Some(n - 1), counters.eval_duration_ns),
             (None, Some(_)) => Metric::unknown("missing_counter"),
-            (Some(n), None) if super::calibration::has_post_first_decode_clock(attempt) => rate(Some(n - 1), counters.eval_duration_ns),
+            (Some(n), None) if has_post_first_decode_clock(attempt) => rate(Some(n - 1), counters.eval_duration_ns),
             _ => Metric::unknown("decode_timing_convention_unverified"),
         };
     }
@@ -378,7 +392,7 @@ impl Registry {
         let rows = stmt.query_map([id], |r| r.get::<_, String>(0))?;
         let attempts = rows.map(|r| Ok(serde_json::from_str(&r?)?)).collect::<Result<Vec<Attempt>>>()?;
         let results = crate::db::bench_session_results(&conn, id)?;
-        let mut export = EvidenceExport { session, attempts, results, derived: Recalculated { attempts: Vec::new(), scenarios: Vec::new(), calibration: None, native: None, mlx: None } };
+        let mut export = EvidenceExport { session, attempts, results, derived: Recalculated { attempts: Vec::new(), scenarios: Vec::new(), native: None, mlx: None } };
         export.derived = export.recalculate()?;
         Ok(export)
     }
@@ -400,8 +414,6 @@ pub struct Recalculated {
     pub attempts: Vec<AttemptMetrics>,
     pub scenarios: Vec<ScenarioMetrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub calibration: Option<super::calibration::CalibrationReport>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub native: Option<super::mlx::NativeReport>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mlx: Option<super::mlx_suite::MlxReport>,
@@ -416,9 +428,6 @@ impl EvidenceExport {
         if !matches!(self.session.formula_version, 1..=FORMULA_VERSION) {
             return Err(crate::Error::Ollama("unsupported benchmark formula version".into()));
         }
-        if self.session.config.calibration.as_ref().is_some_and(|c| c.protocol_version != 1) {
-            return Err(crate::Error::Ollama("unsupported calibration protocol version".into()));
-        }
         let mut seen = std::collections::HashSet::new();
         for attempt in &self.attempts {
             if attempt.session_id != self.session.id || attempt.plan_index >= self.session.config.attempts.len()
@@ -428,7 +437,7 @@ impl EvidenceExport {
             }
         }
         if self.session.config.protocol == super::mlx::PROTOCOL || self.session.config.native.is_some() {
-            return Ok(Recalculated { attempts:Vec::new(), scenarios:Vec::new(), calibration:None, native:Some(super::mlx::recalculate(self)?), mlx:None });
+            return Ok(Recalculated { attempts:Vec::new(), scenarios:Vec::new(), native:Some(super::mlx::recalculate(self)?), mlx:None });
         }
         let is_mlx=self.session.config.protocol==super::mlx_suite::PROTOCOL || self.session.config.mlx.is_some();
         if is_mlx && (self.session.config.protocol!=super::mlx_suite::PROTOCOL || self.session.config.mlx.as_ref().is_none_or(|m|!matches!(m.protocol_version,1|2))) {
@@ -437,17 +446,14 @@ impl EvidenceExport {
         let mut metrics: Vec<_> = self.attempts.iter().map(|a| if is_mlx {super::mlx_suite::metrics(a,&self.session)} else {recalculate_with(a, self.session.formula_version, self.session.config.decode_convention)}).collect::<Result<_>>()?;
         if self.session.formula_version >= 2 && !is_mlx {
             for (a, m) in self.attempts.iter().zip(&mut metrics) {
-                if a.calibration.as_ref().and_then(|o| o.decode_timing.as_ref()).is_some_and(|o|
-                    self.session.config.runtime_version.as_deref() != Some(o.runtime_version.as_str())
-                        || o.model != self.session.config.attempts[a.plan_index].request.model) {
+                if decode_timing(a).is_some_and(|o|
+                    self.session.config.runtime_version.as_deref() != o["runtime_version"].as_str()
+                        || o["model"] != self.session.config.attempts[a.plan_index].request.model.as_str()) {
                     m.decode_tps = Metric::unknown("decode_timing_identity_mismatch");
                 }
             }
         }
         let mlx=if is_mlx {Some(super::mlx_suite::report(self,&mut metrics))}else{None};
-        if let Some(calibration) = super::calibration::report(self, &metrics) {
-            return Ok(Recalculated { attempts: metrics, scenarios: Vec::new(), calibration: Some(calibration), native: None, mlx:None });
-        }
         let mut scenarios = Vec::new();
         for plan in self.session.config.attempts.iter().filter(|p| !p.is_warmup) {
             if scenarios.iter().any(|s: &ScenarioMetrics| s.scenario_id == plan.scenario_id) { continue; }
@@ -483,6 +489,6 @@ impl EvidenceExport {
                 ttft_ms_median: median(|m| m.first_output_ms.value),
             });
         }
-        Ok(Recalculated { attempts: metrics, scenarios, calibration: None, native: None, mlx })
+        Ok(Recalculated { attempts: metrics, scenarios, native: None, mlx })
     }
 }

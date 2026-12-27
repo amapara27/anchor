@@ -14,7 +14,7 @@ test.afterEach(({page}) => { expect(pageErrors.get(page) ?? [], 'uncaught render
 
 // Browser-side Tauri transport double: the real React app and real Channel reducer
 // run unchanged. Backend HTTP/SQLite behavior is checked by cargo tests separately.
-async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: boolean; updateNeedsMacos?: boolean; updateCheckFails?: boolean; fitCase?: any; empty?: boolean; emptyMlx?: boolean; fullCatalog?: boolean; noDecode?: boolean; offline?: boolean; failDownload?: boolean; measurements?: boolean; variants?: boolean; failCalibration?: boolean; failNative?: boolean; hardware?: any; installed?: any[]; stats?: any; measured?: number; residentBytes?: number; missing?: 'cached'|'empty'} = {}) {
+async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: boolean; updateNeedsMacos?: boolean; updateCheckFails?: boolean; fitCase?: any; empty?: boolean; emptyMlx?: boolean; fullCatalog?: boolean; noDecode?: boolean; offline?: boolean; failDownload?: boolean; measurements?: boolean; variants?: boolean; failNative?: boolean; hardware?: any; installed?: any[]; stats?: any; measured?: number; residentBytes?: number; missing?: 'cached'|'empty'} = {}) {
   await page.addInitScript(({catalog, mlxCatalog, options}) => {
     const w = window as any;
     let sequence = 0;
@@ -39,7 +39,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
     const savedMlx: string[] = JSON.parse(localStorage.getItem('anchor.mlx-models')??'[]');
     const restoredMlx = mlxCatalog.filter((m:any)=>savedMlx.includes('/local/'+m.id.replaceAll('/','--'))).map((m:any)=>({name:m.id,path:'/local/'+m.id.replaceAll('/','--')}));
     const state = w.__e2e = {updateFail:true,models:options.empty?[]:models,calls:[] as any[],conversations:[] as any[],messages:{} as any,
-      runs:[] as any[],sessions:[] as any[],calibrations:[] as any[],nativeRuns:[] as any[],mlxRows:[] as any[],mlxModels:options.emptyMlx?restoredMlx:[{name:'MLX Llama checkpoint',path:'/local/mlx-llama'}],mlxDownloadStop:false,mlxDownloadFail:false,version:'0.12',chatStop:false,compareStop:false,benchStop:false,benchFail:false,offline:options.offline??false,missing:options.missing??null,stats,presets:[{id:'default',name:'Default',system:null,num_ctx:null,temperature:null,top_p:null,model:null,created_ms:0}]};
+      runs:[] as any[],sessions:[] as any[],nativeRuns:[] as any[],mlxRows:[] as any[],mlxModels:options.emptyMlx?restoredMlx:[{name:'MLX Llama checkpoint',path:'/local/mlx-llama'}],mlxDownloadStop:false,mlxDownloadFail:false,version:'0.12',chatStop:false,compareStop:false,benchStop:false,benchFail:false,offline:options.offline??false,missing:options.missing??null,stats,presets:[{id:'default',name:'Default',system:null,num_ctx:null,temperature:null,top_p:null,model:null,created_ms:0}]};
     const runFor = (model: string) => ({id:'run-'+Date.now(),model_name:model,model_digest:model,hw:{...hardware,key:'test'},
       quant:'Q8_0',suite_id:'anchor-scenarios',suite_version:6,prompt_id:'balanced',prompt_version:2,prompt_tokens:896,
       gen_tokens:1024,num_ctx:2048,repeats:1,decode_tps_median:options.noDecode?null:options.measurements?21:32,prefill_tps_median:options.measurements?1000:200,ttft_ms_median:options.measurements?80:100,
@@ -141,22 +141,6 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             state.nativeRuns.unshift(result);
             state.sessions.unshift({id,protocol:'mlx_worker_text_v1',model_name:result.model_name,model_key:args.modelPath,hw_key:'test',created_at:Date.now(),outcome,error:null,planned_attempts:21,recorded_attempts:cancelled?2:21,formula_version:3});
             emit(args.onEvent,{kind:'done',runs:rows});return rows;
-          }
-          case 'latest_calibration': return state.calibrations.find((r:any)=>r.model_name===args.model) ?? null;
-          case 'calibration_report': return state.calibrations.find((r:any)=>r.session_id===args.id);
-          case 'calibrate_model': {
-            state.benchStop=false;emit(args.onEvent,{kind:'status',message:'calibrating after_unload'});
-            await sleep(900);
-            if(options.failCalibration) throw 'Ollama is not reachable';
-            const id='calibration-'+Date.now();
-            const names=state.benchStop?['after_unload']:['after_unload','identical_repeat','shared_prefix','changed_prefix','cap_one','natural_stop','unicode','short_generation','long_generation','long_prompt','reasoning'];
-            const outcome=state.benchStop?'cancelled':'completed';
-            const result={session_id:id,model_name:args.model,runtime_version:'0.34.4',created_at:Date.now(),outcome,error:null,planned_attempts:11,probe_names:names,
-              report:{protocol_version:1,engine_counters:'diagnostic',phase_timing:'diagnostic',quality:'unverified',reasoning_support:'probed',scope:'Recorded probe set only',
-                probes:names.map((name,i)=>({attempt_id:id+':'+i,outcome,input_count:state.benchStop?'unverified':i<6?'cross_checked_for_probe':'unverified',cache:state.benchStop||i>=6?'unverified':i===1?'observed_prefix_reuse':'observed_uncached',finish:state.benchStop?'unverified':i===5?'reported_stop_eos_or_stop_sequence':'cap_reached',stream:state.benchStop?'incomplete_or_invalid':'valid_terminal_and_transport_close',visible_tokens:state.benchStop?null:name==='reasoning'?0:name==='cap_one'?1:32,reasoning_tokens:state.benchStop?null:name==='reasoning'?256:0,output_count:'diagnostic',diagnostic_prefill_tps:200,diagnostic_decode_tps:name==='cap_one'?1000000:32,post_first_decode_tps:name==='cap_one'?null:31,post_first_decode_unavailable_reason:name==='cap_one'?'no_post_first_token_decode_work':null}))}};
-            state.calibrations.unshift(result);
-            state.sessions.unshift({id,protocol:'ollama_calibration_serving_v1',model_name:args.model,hw_key:'test',created_at:Date.now(),outcome,error:null,planned_attempts:11,recorded_attempts:names.length,formula_version:3});
-            return result;
           }
           case 'latest_measurements': return Object.values(Object.fromEntries(state.runs.filter(current).map((r:any)=>[r.model_name,r])));
           case 'run_benchmark': {
@@ -570,71 +554,6 @@ test('execution evidence retains cancelled sessions without adding export contro
   }
 });
 
-test('GUI calibration runs, explains diagnostics and stays in history', async ({page}) => {
-  await boot(page);
-  await nav(page,'Benchmark').click();
-  const panel=page.getByRole('region',{name:'Measurement validation'});
-  await expect(panel).toContainText('No validation recorded');
-  await expect(panel).toContainText('Checks token counts, cache reuse and reported rates');
-  await expect(page.getByRole('link',{name:'Benchmark methodology'})).toBeVisible();
-  expect(await panel.evaluate(el => !!(document.querySelector('[aria-label="Benchmarks view"]')!.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
-  await panel.getByRole('button',{name:'Validate measurements',exact:true}).click();
-  await expect(panel.getByRole('status')).toContainText('Checking fresh prompt');
-  await expect(page.getByRole('button',{name:'Run suite',exact:true})).toBeDisabled();
-  await nav(page,'Explore').click();
-  await nav(page,'Benchmark').click();
-  await expect(panel).toContainText('Checks recorded');
-  await expect(panel).toContainText('Raw runtime counters stay separate');
-  await expect(panel.getByRole('table')).toBeHidden();
-  await panel.getByText('Request details',{exact:true}).click();
-  await expect(panel.getByRole('row').filter({hasText:'Reasoning output'})).toContainText('0 / 256');
-  await expect(panel.getByRole('table')).toContainText('Unverified');
-  await expect(panel.getByRole('table')).toContainText('Unknown');
-  await expect(panel.getByRole('table')).toContainText('Post-first decode · tok/s');
-  await expect(panel.getByRole('row').filter({hasText:'One-token limit'})).toContainText('1000000.0');
-  await expect(panel.getByRole('row').filter({hasText:'One-token limit'})).toContainText('N/A');
-  await expect(panel.getByRole('button',{name:'Export evidence',exact:true})).toHaveCount(0);
-  await expect(panel.getByRole('checkbox',{name:/Include prompts and output/})).toHaveCount(0);
-  for(const [width,theme] of [[800,'dark'],[1440,'light']] as const) {
-    await page.setViewportSize({width,height:900});
-    await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await panel.screenshot({path:test.info().outputPath(`calibration-${width}-${theme}.png`)});
-    await panel.getByText('Request details',{exact:true}).click();
-    await page.screenshot({path:test.info().outputPath(`benchmarks-clean-${width}-${theme}.png`)});
-    await panel.getByText('Request details',{exact:true}).click();
-  }
-  await page.getByText('Run history',{exact:false}).first().click();
-  const evidence=page.getByRole('region',{name:'Execution evidence'});
-  await expect(evidence).toContainText('validation');
-  await evidence.getByRole('button',{name:/View checks/}).first().click();
-  await expect(evidence.getByRole('table',{name:'Validation checks'})).toBeVisible();
-  await selectModel(page,'Benchmark model',catalog[1].name);
-  await expect(panel).toContainText('No validation recorded for this model');
-});
-
-test('GUI calibration retains cancellation', async ({page}) => {
-  await boot(page);
-  await nav(page,'Benchmark').click();
-  const panel=page.getByRole('region',{name:'Measurement validation'});
-  await panel.getByRole('button',{name:'Validate measurements',exact:true}).click();
-  await panel.getByRole('button',{name:'Stop validation',exact:true}).click();
-  await expect(panel).toContainText('Validation stopped');
-  await expect(panel).toContainText('1/11 requests recorded');
-  await panel.getByText('Request details',{exact:true}).click();
-  await expect(panel).toContainText('Incomplete stream');
-  await expect(page.getByRole('button',{name:'Run suite',exact:true})).toBeEnabled();
-});
-
-test('GUI calibration reports startup failure and allows retry', async ({page}) => {
-  await boot(page,{failCalibration:true});
-  await nav(page,'Benchmark').click();
-  const panel=page.getByRole('region',{name:'Measurement validation'});
-  await panel.getByRole('button',{name:'Validate measurements',exact:true}).click();
-  await expect(panel.getByRole('alert')).toContainText('Ollama is not reachable');
-  await expect(panel.getByRole('button',{name:'Validate measurements',exact:true})).toBeEnabled();
-});
-
 test('MLX uses the shared suite and named model picker with runtime-scoped history',async({page})=>{
   await boot(page);await nav(page,'Benchmark').click();
   await selectModel(page,'Benchmark runtime','MLX');
@@ -846,7 +765,6 @@ test('shared text catalog keeps the chosen model across runtimes and downloads t
   const qwen=fullCatalog.find((m:any)=>m.id==='qwen2.5:7b');
   await selectModel(page,'Benchmark model',qwen.name);
   const setup=page.getByRole('region',{name:'Benchmark setup'});
-  await expect(page.getByRole('button',{name:'Validate measurements',exact:true})).toBeDisabled();
   await expect(setup.getByRole('button',{name:'Download model',exact:true})).toBeEnabled();
   await selectModel(page,'Benchmark runtime','MLX');
   await expect(page.getByRole('combobox',{name:'Benchmark model'})).toContainText(qwen.name+' · 4-bit');
@@ -854,7 +772,6 @@ test('shared text catalog keeps the chosen model across runtimes and downloads t
   await expect(page.getByRole('combobox',{name:'Benchmark model'})).toContainText(qwen.name);
   await setup.getByRole('button',{name:'Download model',exact:true}).click();
   await expect(setup.getByRole('button',{name:'Run suite',exact:true})).toBeEnabled();
-  await expect(page.getByRole('button',{name:'Validate measurements',exact:true})).toBeEnabled();
   await selectModel(page,'Benchmark runtime','MLX');
   await expect(setup.getByRole('button',{name:'Download model',exact:true})).toBeEnabled();
   await setup.getByRole('button',{name:'Download model',exact:true}).click();

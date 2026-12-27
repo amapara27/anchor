@@ -49,9 +49,9 @@ try {
         const args = ['test', '--locked', '-p', 'anchor-hub', '--test', 'ollama_decode_e2e', '--', '--ignored', '--nocapture'];
         job = spawn('cargo', args, { cwd: root, env: { ...process.env, OLLAMA_MODELS: path.join(scratch, 'models'), ANCHOR_OLLAMA_E2E_HOST: host, ANCHOR_OLLAMA_E2E_MODEL: 'gemma3:270m' }, stdio: ['ignore', 'inherit', 'inherit'] });
         const code = await new Promise((resolve, reject) => { job.once('error', reject); job.once('exit', resolve); });
-        assert.equal(code, 0, 'real runtime decode/calibration/replay acceptance');
+        assert.equal(code, 0, 'real runtime decode/replay acceptance');
         success = true;
-        console.log('Ollama live E2E passed: isolated server/store, fresh weights, representative generations, one-token exclusion, calibration and offline replay.');
+        console.log('Ollama live E2E passed: isolated server/store, fresh weights, representative generations, one-token exclusion and offline replay.');
     }
 }
 finally {

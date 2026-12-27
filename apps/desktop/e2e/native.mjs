@@ -222,24 +222,6 @@ try{
     const refused=await execute('return window.__TAURI_INTERNALS__.invoke("run_benchmark",{model:'+JSON.stringify(catalog[0].id)+',repeats:"fast",scenario:"classify",onEvent:"__CHANNEL__:98765"}).then(()=>"ALLOWED",e=>String(e));');
     assert.match(refused,/busy in another Anchor operation/);
   });slow=false;
-  // Calibration is usable from the GUI and shares real cancellation/persistence.
-  checkpoint('measurement-validation');
-  const beforeCalibration=requests.length;
-  slow=true;await click('Validate measurements');
-  await wait(()=>requests.slice(beforeCalibration).some(r=>r.url==='/api/generate'&&r.body.prompt),'calibration request dispatch');
-  await click('Stop validation');
-  await wait(async()=> (await visibleText()).includes('Validation stopped'),'retained calibration cancellation');
-  slow=false;await click('Validate measurements');
-  await wait(async()=> (await visibleText()).includes('Checks recorded'),'GUI calibration completion',45000);
-  assert.match(await visibleText(),/Input counts unverified/,'fixture runtime is never presented as calibrated');
-  const calibrated=await execute(`return window.__TAURI_INTERNALS__.invoke('latest_calibration',{model:${JSON.stringify(catalog[1].id)}});`);
-  assert.equal(calibrated.outcome,'completed');assert.equal(calibrated.report.engine_counters,'diagnostic');
-  assert.equal(calibrated.report.probes.length,10);assert.equal(calibrated.config,undefined);
-  const recalled=await execute(`return window.__TAURI_INTERNALS__.invoke('calibration_report',{id:${JSON.stringify(calibrated.session_id)}});`);
-  assert.equal(recalled.session_id,calibrated.session_id);
-  assert.equal(calibrated.report.probes.length,10,'calibration evidence remains inspectable in-app');
-  await nav('Explore');await nav('Benchmark');
-  assert.match(await visibleText(),/Checks recorded/,'calibration survives navigation');
   checkpoint('download-cancel-retry-and-remove');
   const extra=JSON.parse(await readFile(path.join(root,'crates/anchor-core/profiles/models.json'),'utf8'))[2];
   await attrClick('Benchmark model');await click(extra.name,'[role="option"]');await click('Download model');
@@ -448,7 +430,7 @@ try{
   await wait(()=>execute(`return !!document.querySelector('[aria-label='+${JSON.stringify(JSON.stringify('Inspect '+catalog[0].name))}+']')`),'saved models stay visible');
   await request('DELETE','/session/'+session);session=null;
   await stopApp(child);
-  success=true;console.log('Native E2E passed: UI → IPC → Rust → HTTP; filesystem permission denial, chat/context, navigation, comparison cancellation/completion, benchmark cancellation/full suite, calibration cancellation/report, SQLite persistence, quitting with and without an owned server, missing Ollama.');
+  success=true;console.log('Native E2E passed: UI → IPC → Rust → HTTP; filesystem permission denial, chat/context, navigation, comparison cancellation/completion, benchmark cancellation/full suite, SQLite persistence, quitting with and without an owned server, missing Ollama.');
 }catch(error){
   const state=JSON.stringify({step,error:error.stack,requests,download:freshMlx?downloadEvidence:undefined,page:session?await execute('return {url:location.href,text:document.body.innerText,disclosures:Array.from(document.querySelectorAll("details")).map(e=>({summary:e.querySelector("summary")?.textContent,open:e.open}))}').catch(String):null},null,2);
   await writeFile(path.join(scratch,'state.json'),state);await writeFile(path.join(scratch,'native.log'),log);
