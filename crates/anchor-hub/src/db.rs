@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use crate::Result;
 
 /// The schema version this build expects. Bump alongside a new `V*` constant.
-const SCHEMA_VERSION: i64 = 14;
+const SCHEMA_VERSION: i64 = 15;
 
 /// The preset a conversation falls back to when it has none of its own. Seeded
 /// by [`V6`] and never deleted — the Settings panel edits this row, which is why
@@ -445,6 +445,34 @@ pub fn write_tag_arch(
     Ok(())
 }
 
+/// Tool-call checks, one per exact build and question set. A new table only, so
+/// older versions of Anchor ignore it.
+const V15: &str = "
+    CREATE TABLE IF NOT EXISTS tool_checks (
+        digest       TEXT NOT NULL,
+        question_set TEXT NOT NULL,
+        finished_ms  INTEGER NOT NULL,
+        report_json  TEXT NOT NULL,
+        PRIMARY KEY (digest, question_set)
+    );
+";
+
+pub(crate) fn save_tool_check(conn: &Connection, check: &crate::ToolCheck) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO tool_checks (digest, question_set, finished_ms, report_json) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![check.digest, check.question_set, check.finished_ms, serde_json::to_string(check)?],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn read_tool_check(conn: &Connection, digest: &str, question_set: &str) -> Result<Option<crate::ToolCheck>> {
+    use rusqlite::OptionalExtension;
+    let report: Option<String> = conn
+        .query_row("SELECT report_json FROM tool_checks WHERE digest = ?1 AND question_set = ?2", [digest, question_set], |r| r.get(0))
+        .optional()?;
+    Ok(report.map(|r| serde_json::from_str(&r)).transpose()?)
+}
+
 /// Brings the database up to [`SCHEMA_VERSION`]. Idempotent.
 ///
 /// Uses SQLite's built-in `user_version` pragma rather than a migrations table:
@@ -507,6 +535,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
                 tx.execute_batch(sql)?;
             }
         }
+    }
+    if version < 15 {
+        tx.execute_batch(V15)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;

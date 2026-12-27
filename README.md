@@ -62,6 +62,7 @@ Open **Explore** to browse a curated catalog (filter by name, publisher or use c
 - **Full breakdown.** Weights, KV cache, compute buffer and OS reserve before you spend disk or memory finding out the hard way. The KV term is checked against Ollama's own allocations; see [fit methodology](docs/fit-methodology.md).
 - **Per-quant table.** Every published quantization of a model size with its download, estimated RAM and headroom, so you can pick the variant that fits.
 - **Predicted vs observed.** After a measurement, the inspector shows the estimate next to what Ollama actually allocated.
+- **Tool-call check.** Asks an installed Ollama model 50 fixed questions and counts the calls that were right, right but the wrong type, or wrong. Every miss shows what was expected and what the model sent. The questions come from the public [BFCL](https://github.com/ShishirPatil/gorilla) set.
 - **Use from other apps.** Copyable `ollama run`, OpenAI-compatible base URL and a `curl` snippet for any installed model.
 
 <picture>
@@ -94,7 +95,7 @@ Rankings describe reported rates for the selected workload and runtime; quality 
 
 **Try** is a streaming chat with any installed model, with reasoning output shown separately. Stop mid-stream and keep the partial answer, or regenerate the last turn. Before loading a model that isn't resident, Anchor checks whether the swap would blow your memory budget and asks first. Chats persist in SQLite and carry their inference preset (system prompt, temperature, top-p, context).
 
-**Compare** runs one prompt through two models and shows both outputs with measured generation speed.
+**Compare** runs one prompt through two models and shows both outputs with measured generation speed. Both run with the same fixed settings and randomness off.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/try-chat-light.png">

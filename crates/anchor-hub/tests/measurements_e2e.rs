@@ -621,3 +621,117 @@ async fn answers_under_64_tokens_keep_ttft_but_get_no_decode_rate() {
         assert!(near(old.recalculate().unwrap().scenarios[0].decode_tps_median, 21.0 * tokens / 32.0), "formula {formula}");
     }
 }
+
+/// Ollama for the tool-call check: every answer is right except the ones listed in `replies`.
+struct ToolServer { host: String, digest: Arc<Mutex<&'static str>>, requests: Arc<Mutex<Vec<Value>>>, stopped: Arc<AtomicBool>, worker: Option<std::thread::JoinHandle<()>> }
+impl ToolServer {
+    fn start(tools: bool, delay: Duration, replies: Vec<(&'static str, Value)>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let host = format!("http://{}", listener.local_addr().unwrap());
+        let (digest, requests, stopped) = (Arc::new(Mutex::new("build-1")), Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicBool::new(false)));
+        let questions: Vec<Value> = serde_json::from_str(include_str!("../assets/bfcl/questions.json")).unwrap();
+        let (build, seen, stop) = (digest.clone(), requests.clone(), stopped.clone());
+        let worker = std::thread::spawn(move || while !stop.load(Ordering::Relaxed) {
+            let Ok((mut stream, _)) = listener.accept() else { std::thread::sleep(Duration::from_millis(1)); continue };
+            stream.set_nonblocking(false).unwrap();
+            let (mut bytes, mut block) = (Vec::new(), [0; 4096]);
+            let (header, body) = loop {
+                let n = stream.read(&mut block).unwrap_or(0);
+                bytes.extend_from_slice(&block[..n]);
+                let Some(i) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else { if n == 0 { break (String::new(), Value::Null) } continue };
+                let header = String::from_utf8_lossy(&bytes[..i]).to_string();
+                let length: usize = header.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap_or(0);
+                if bytes.len() >= i + 4 + length || n == 0 { break (header, serde_json::from_slice(&bytes[i + 4..]).unwrap_or(Value::Null)); }
+            };
+            let response = match header.split_whitespace().nth(1).unwrap_or("") {
+                "/api/tags" => json!({"models":[{"name":"fixture:latest","digest":*build.lock().unwrap(),"size":1,"details":{}}]}),
+                "/api/version" => json!({"version":"e2e"}),
+                "/api/show" => json!({"model_info":{},"capabilities":if tools {vec!["completion","tools"]} else {vec!["completion"]}}),
+                "/api/generate" => { seen.lock().unwrap().push(json!("unload")); json!({"done":true}) }
+                "/api/chat" => {
+                    std::thread::sleep(delay);
+                    let q = questions.iter().find(|q| q["prompt"] == body["messages"][0]["content"] && q["tools"] == body["tools"]).unwrap();
+                    let calls = replies.iter().find(|(id, _)| q["id"] == *id).map_or_else(|| match q.get("expected") {
+                        None => json!([]),
+                        Some(e) => json!([{"function":{"name":e["name"],"arguments":e["arguments"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v[0].clone())).collect::<serde_json::Map<_, _>>()}}]),
+                    }, |(_, calls)| calls.clone());
+                    seen.lock().unwrap().push(body);
+                    json!({"message":{"role":"assistant","content":"Fixture text","tool_calls":calls},"done":true,"done_reason":"stop"})
+                }
+                _ => Value::Null,
+            }.to_string();
+            let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len());
+        });
+        Self { host, digest, requests, stopped, worker: Some(worker) }
+    }
+}
+impl Drop for ToolServer { fn drop(&mut self) { self.stopped.store(true, Ordering::Relaxed); let _ = self.worker.take().unwrap().join(); } }
+
+#[tokio::test]
+async fn tool_check_scores_each_kind_of_call_and_keeps_only_finished_runs() {
+    use anchor_hub::tool_check::Outcome::{Right, Wrong, WrongType};
+    let call = |name: &str, arguments: Value| json!({"function":{"name":name,"arguments":arguments}});
+    let cases = [
+        ("simple_python_18", json!([call("number_analysis_prime_factors", json!({"number":"123456"}))]), WrongType, "number was \"123456\", expected 123456"),
+        ("simple_python_20", json!([call("math_hcf", json!({"number1":"36","number2":25}))]), Wrong, "number2 was 25, expected 24"),
+        ("simple_python_27", json!([call("final_velocity", json!({"initial_velocity":10,"acceleration":2}))]), Wrong, "time was missing"),
+        ("simple_python_64", json!([]), Wrong, "Didn't call a tool"),
+        ("simple_python_272", json!([call("calculate_circle_dimensions", json!({"radius":5,"unit":"cm"}))]), Wrong, "unit isn't one of this tool's inputs"),
+        ("simple_python_321", json!([call("sports_ranking", json!({"team":"fc barcelona","league":"La Liga","season":2021}))]), WrongType, "season was 2021, expected \"2021\""),
+        ("simple_python_371", json!([call("whole_foods_check_price", json!({"location":"Los Angeles","items":"[\"tomatoes\", \"lettuce\"]"}))]), WrongType, "items was"),
+        ("multiple_2", json!([call("country_info_largest_city", json!({"country":"Brazil"}))]), Wrong, "Called country_info_largest_city, expected country_info_capital"),
+        ("multiple_30", json!([call("rectangle_area", json!({"length":12.0,"width":5})), call("circle_area", json!({"radius":1}))]), Wrong, "Made 2 calls, expected 1"),
+        ("multiple_60", json!([call("humidity_temperature_forecast", json!({"location":"New York, NY","days":7.0}))]), Right, ""),
+        ("irrelevance_12", json!([call("prime_numbers_in_range", json!({"start":1,"end":2}))]), Wrong, "Called prime_numbers_in_range, but no tool fits this request"),
+    ];
+    let server = ToolServer::start(true, Duration::ZERO, cases.iter().map(|c| (c.0, c.1.clone())).collect());
+    let db = std::env::temp_dir().join(format!("anchor-tools-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
+    let registry = Registry::open_with_host(db.clone(), server.host.clone()).unwrap();
+    let cancel = AtomicBool::new(false);
+    assert!(registry.saved_tool_check("fixture:latest").await.unwrap().is_none());
+    let mut progress = Vec::new();
+    let check = registry.check_tools("fixture:latest", &cancel, |p| progress.push((p.done, p.total))).await.unwrap().unwrap();
+    assert_eq!((progress.len(), progress[0], progress[49]), (50, (0, 50), (49, 50)));
+    assert_eq!((check.answers.len(), check.digest.as_str(), check.ollama_version.as_deref()), (50, "build-1", Some("e2e")));
+    for answer in &check.answers {
+        match cases.iter().find(|c| c.0 == answer.id) {
+            None => assert_eq!((answer.outcome, &answer.reason), (Right, &None), "{}", answer.id),
+            Some((id, _, outcome, reason)) => {
+                assert_eq!(answer.outcome, *outcome, "{id}: {:?}", answer.reason);
+                assert!(answer.reason.as_deref().unwrap_or("").contains(reason), "{id}: {:?}", answer.reason);
+            }
+        }
+    }
+    let requests = server.requests.lock().unwrap().clone();
+    let asked: Vec<_> = requests.iter().filter(|r| r.is_object()).collect();
+    assert_eq!(asked.len(), 50);
+    for r in asked {
+        let cap = r["options"]["num_predict"].as_u64().unwrap();
+        assert!(cap == 256 || cap == 128);
+        assert_eq!(r["options"], json!({"temperature":0,"seed":1,"presence_penalty":0,"frequency_penalty":0,"repeat_penalty":1,"num_ctx":4096,"num_predict":cap}));
+        assert_eq!((&r["think"], &r["stream"]), (&json!(false), &json!(false)));
+    }
+    assert_eq!(requests.iter().filter(|r| r.is_string()).count(), 2, "unloaded halfway and at the end");
+    // The result belongs to this build: an updated model reads as not checked.
+    assert_eq!(registry.saved_tool_check("fixture:latest").await.unwrap().unwrap().finished_ms, check.finished_ms);
+    *server.digest.lock().unwrap() = "build-2";
+    assert!(registry.saved_tool_check("fixture:latest").await.unwrap().is_none());
+    // Stop ends a slow answer at once, keeps nothing and frees the model.
+    let slow = ToolServer::start(true, Duration::from_millis(1500), vec![]);
+    let stopping = Registry::open_with_host(db.with_extension("stop.db"), slow.host.clone()).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let trip = stop.clone();
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); trip.store(true, Ordering::Relaxed); });
+    let started = std::time::Instant::now();
+    assert!(stopping.check_tools("fixture:latest", &stop, |_| {}).await.unwrap().is_none());
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(stopping.saved_tool_check("fixture:latest").await.unwrap().is_none());
+    assert_eq!(slow.requests.lock().unwrap().last(), Some(&json!("unload")));
+    // A model Ollama can't give tools to isn't scored.
+    let plain = ToolServer::start(false, Duration::ZERO, vec![]);
+    let error = Registry::open_with_host(db.with_extension("plain.db"), plain.host.clone()).unwrap().check_tools("fixture:latest", &cancel, |_| {}).await.unwrap_err();
+    assert!(error.to_string().contains("can't be given tools"), "{error}");
+    assert!(plain.requests.lock().unwrap().iter().all(|r| !r.is_object()));
+    for path in [db.clone(), db.with_extension("stop.db"), db.with_extension("plain.db")] { let _ = std::fs::remove_file(path); }
+}

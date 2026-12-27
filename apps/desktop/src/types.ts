@@ -659,3 +659,36 @@ export interface MlxSuiteSummary {
     quality: string;
   };
 }
+
+/** One tool call. Mirrors `ToolCall` in `anchor-hub`'s `tool_check.rs`, like the types below. */
+export interface ToolCheckCall {
+  name: string;
+  arguments: Record<string, unknown> | null;
+}
+
+export interface ToolCheckAnswer {
+  id: string;
+  kind: "one" | "choose" | "none";
+  outcome: "right" | "wrong_type" | "wrong";
+  prompt: string;
+  tools: string[];
+  reason: string | null;
+  /** Null when no tool fits the request. */
+  expected: ToolCheckCall | null;
+  calls: ToolCheckCall[];
+  text: string;
+}
+
+export interface ToolCheck {
+  model: string;
+  digest: string;
+  question_set: string;
+  ollama_version: string | null;
+  finished_ms: number;
+  answers: ToolCheckAnswer[];
+}
+
+export interface ToolCheckProgress {
+  done: number;
+  total: number;
+}

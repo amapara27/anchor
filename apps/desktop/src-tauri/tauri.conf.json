@@ -49,7 +49,8 @@
       "icons/Anchor.icns"
     ],
     "resources": {
-      "icons/Assets.car": "Assets.car"
+      "icons/Assets.car": "Assets.car",
+      "../../../crates/anchor-hub/assets/bfcl/LICENSE": "licenses/BFCL-LICENSE"
     }
   }
 }

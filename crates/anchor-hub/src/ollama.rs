@@ -802,10 +802,7 @@ where F: FnMut(&str) + Send {
         options.insert("temperature".into(), temperature.into());
     }
     if req.fixed_sampling {
-        options.insert("seed".into(), 1.into());
-        options.insert("presence_penalty".into(), 0.into());
-        options.insert("frequency_penalty".into(), 0.into());
-        options.insert("repeat_penalty".into(), 1.into());
+        options.extend(fixed_sampling());
     }
     if !options.is_empty() {
         body["options"] = serde_json::Value::Object(options);
@@ -1088,6 +1085,60 @@ where
         text = std::mem::take(&mut thinking);
     }
     Ok((text, thinking, stats))
+}
+
+/// Whether Ollama can hand tools to this model (its template has a place for them).
+pub(crate) async fn supports_tools(host: &str, id: &str) -> Result<bool> {
+    #[derive(Deserialize)]
+    struct Capabilities {
+        #[serde(default)]
+        capabilities: Vec<String>,
+    }
+    let resp = request_client()?.post(format!("{host}/api/show")).json(&serde_json::json!({ "name": id })).send().await?;
+    let show: Capabilities = checked(resp).await?.json().await?;
+    Ok(show.capabilities.iter().any(|c| c == "tools"))
+}
+
+/// Asks once with `tools` attached, using the fixed settings of a comparison.
+/// Returns the reply text, the calls made and whether the answer hit its cap.
+pub(crate) async fn call_tools(
+    host: &str, model: &str, prompt: &str, tools: &serde_json::Value, num_ctx: u32, num_predict: u64, cancel: &std::sync::atomic::AtomicBool,
+) -> Result<(String, Vec<crate::tool_check::ToolCall>, bool)> {
+    #[derive(Deserialize)]
+    struct Call { function: crate::tool_check::ToolCall }
+    #[derive(Default, Deserialize)]
+    struct Message {
+        #[serde(default)]
+        content: String,
+        #[serde(default)]
+        tool_calls: Option<Vec<Call>>,
+    }
+    #[derive(Deserialize)]
+    struct Reply {
+        #[serde(default)]
+        message: Message,
+        #[serde(default)]
+        done_reason: Option<String>,
+    }
+    require_local_model(host, model, cancel).await?;
+    let mut options = fixed_sampling();
+    options.insert("temperature".into(), 0.into());
+    options.insert("num_ctx".into(), num_ctx.into());
+    options.insert("num_predict".into(), num_predict.into());
+    // Not streamed, so the reply arrives with the headers and Stop covers the whole wait.
+    let request = client_builder().connect_timeout(GENERATE_CONNECT_TIMEOUT).read_timeout(GENERATE_READ_TIMEOUT).build()?
+        .post(format!("{host}/api/chat"))
+        .json(&serde_json::json!({
+            "model": model, "messages": [{ "role": "user", "content": prompt }], "tools": tools,
+            "stream": false, "think": false, "keep_alive": 60, "options": options,
+        }));
+    let reply: Reply = checked(send_cancellable(request, cancel).await?).await?.json().await?;
+    Ok((reply.message.content, reply.message.tool_calls.unwrap_or_default().into_iter().map(|c| c.function).collect(), reply.done_reason.as_deref() == Some("length")))
+}
+
+/// Options that leave nothing to chance beyond the temperature: one seed, no repetition penalties.
+fn fixed_sampling() -> serde_json::Map<String, serde_json::Value> {
+    [("seed", 1), ("presence_penalty", 0), ("frequency_penalty", 0), ("repeat_penalty", 1)].into_iter().map(|(k, v)| (k.into(), v.into())).collect()
 }
 
 /// Removes a model from the local Ollama server via `DELETE /api/delete`.

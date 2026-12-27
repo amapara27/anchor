@@ -101,6 +101,18 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             }return;
           }
           case 'stop_comparison':state.compareStop=true;return;
+          case 'saved_tool_check': return structuredClone(state.toolChecks?.[args.model] ?? null);
+          case 'stop_tool_check':state.toolStop=true;return;
+          case 'check_tools': {
+            state.toolStop=false;if(args.model===options.noTools) throw "This model can't be given tools in Ollama, so there is nothing to check.";
+            for(let done=0;done<50;done++) {if(state.toolStop)return;emit(args.onEvent,{done,total:50});await sleep(10);}
+            const answer=(i:number,kind:string)=>({id:'q'+i,kind,outcome:'right',prompt:'Request '+i,tools:['a_tool'],reason:null,expected:kind==='none'?null:{name:'a_tool',arguments:{n:i}},calls:kind==='none'?[]:[{name:'a_tool',arguments:{n:i}}],text:''});
+            const answers:any[]=Array.from({length:50},(_,i)=>answer(i,i<20?'one':i<40?'choose':'none'));
+            Object.assign(answers[0],{outcome:'wrong_type',prompt:'Find the prime factors of the number 123456.',reason:'number was "123456", expected 123456',expected:{name:'number_analysis_prime_factors',arguments:{number:123456}},calls:[{name:'number_analysis_prime_factors',arguments:{number:'123456'}}]});
+            Object.assign(answers[25],{outcome:'wrong',prompt:'What is the capital of Brazil?',reason:"Didn't call a tool",expected:{name:'country_info_capital',arguments:{country:'Brazil'}},calls:[],text:'The capital of Brazil is Brasília.'});
+            Object.assign(answers[45],{outcome:'wrong',prompt:'Who won the FIFA World Cup 2010?',reason:'Called stock_ticker, but no tool fits this request',calls:[{name:'stock_ticker',arguments:{company_name:'FIFA',ticker_symbol:'FIFA',exchange:'NYSE'}}]});
+            state.toolChecks={...state.toolChecks,[args.model]:{model:args.model,digest:'build',question_set:'test',ollama_version:state.version,finished_ms:Date.now(),answers}};return;
+          }
           case 'bench_runs_for_model': return state.runs.filter((r:any)=>current(r)&&(!args.model||r.model_name===args.model));
           case 'bench_history': return state.runs;
           case 'bench_sessions': return state.sessions;
@@ -1053,5 +1065,46 @@ for(const width of [800,1100,1440]){
       expect(unreadable,picker).toEqual([]);
       await page.keyboard.press('Escape');
     }
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('tool-call check runs, stops, survives navigation and explains every miss at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,{noTools:catalog[1].id});
+    const inspect=(i:number)=>page.getByRole('button',{name:'Inspect '+catalog[i].name,exact:true}).click();
+    await inspect(0);
+    const section=page.getByRole('region',{name:'Model inspector'}).getByRole('region',{name:'Tool calls'});
+    await expect(section).toContainText('50 fixed questions');
+    await section.getByRole('button',{name:'Check tool calls',exact:true}).click();
+    await expect(section).toContainText(/Question \d+ of 50/);
+    await section.getByRole('button',{name:'Stop',exact:true}).click();
+    await expect(section.getByRole('button',{name:'Check tool calls',exact:true})).toBeEnabled();
+    await expect(section.getByRole('table')).toHaveCount(0);
+
+    await section.getByRole('button',{name:'Check tool calls',exact:true}).click();
+    await nav(page,'Settings').click();
+    const activity=page.getByRole('status',{name:'Activity'});
+    await expect(activity).toContainText('Checking tool calls on '+catalog[0].id);
+    await expect(activity).toHaveCount(0);
+    await nav(page,'Explore').click();
+    await expect(section).toContainText('47 of 50 right on this Mac, with this build.');
+    await expect(section.getByRole('row',{name:'One tool 19 1 0'})).toBeVisible();
+    await expect(section.getByRole('row',{name:'Several tools 19 0 1'})).toBeVisible();
+    await expect(section.getByRole('row',{name:'No tool fits 9 0 1'})).toBeVisible();
+    await section.getByText('See all 3 misses',{exact:true}).click();
+    await expect(section).toContainText('number_analysis_prime_factors(number="123456")');
+    await expect(section).toContainText('The capital of Brazil is Brasília.');
+    await expect(section).toContainText('stock_ticker(company_name="FIFA"');
+    expect(await section.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await section.screenshot({path:test.info().outputPath('tool-check-'+width+'-'+theme+'.png')});
+    await page.screenshot({path:test.info().outputPath('tool-check-page-'+width+'-'+theme+'.png')});
+
+    // A model without tool support says so instead of scoring zero.
+    await inspect(1);
+    await section.getByRole('button',{name:'Check tool calls',exact:true}).click();
+    await expect(section.getByRole('alert')).toContainText("can't be given tools");
+    await expect(section.getByRole('table')).toHaveCount(0);
   });
 }

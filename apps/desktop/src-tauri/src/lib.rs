@@ -14,7 +14,7 @@ use anchor_core::{BenchRun, HardwareProfile, HwIdentity, Model, StorageScan};
 use anchor_hub::server::{self, EnsureOutcome};
 use anchor_hub::{
     BenchProgress, ChatEvent, CompareEvent, Conversation, GenerationStats, Preset,
-    PullProgress, Registry, RepeatsMode, StoredMessage,
+    PullProgress, Registry, RepeatsMode, StoredMessage, ToolCheck, ToolCheckProgress,
 };
 use anchor_system::Profiler;
 use tauri::ipc::Channel;
@@ -59,6 +59,7 @@ struct ServerState {
     chats: Mutex<std::collections::HashMap<String, std::sync::Arc<AtomicBool>>>,
     bench_cancel: AtomicBool,
     comparison_cancel: AtomicBool,
+    tool_check_cancel: AtomicBool,
     mlx_download: Mutex<Option<std::sync::Arc<AtomicBool>>>,
     work: Mutex<Option<std::fs::File>>,
     loaded: Mutex<std::collections::HashSet<String>>,
@@ -315,6 +316,37 @@ async fn compare_models(
 #[tauri::command]
 fn stop_comparison(app: AppHandle) {
     app.state::<ServerState>().comparison_cancel.store(true, Ordering::Relaxed);
+}
+
+/// Runs the tool-call check on one model and saves the result, unless it is
+/// stopped. Serialized behind `compare_lock` like every other run.
+#[tauri::command]
+async fn check_tools(app: AppHandle, model: String, on_event: Channel<ToolCheckProgress>) -> Result<(), String> {
+    let state = app.state::<ServerState>();
+    state.tool_check_cancel.store(false, Ordering::Relaxed);
+    ensure_server(&app).await?;
+    let registry = registry(&app)?;
+    let _run = state.compare_lock.lock().await;
+    let _work = state.start_work(&registry)?;
+    state.note_load(&registry, &model).await;
+    registry
+        .check_tools(&model, &state.tool_check_cancel, |progress| {
+            let _ = on_event.send(progress);
+        })
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn stop_tool_check(app: AppHandle) {
+    app.state::<ServerState>().tool_check_cancel.store(true, Ordering::Relaxed);
+}
+
+/// The saved check for the build of `model` installed now, if there is one.
+#[tauri::command]
+async fn saved_tool_check(app: AppHandle, model: String) -> Result<Option<ToolCheck>, String> {
+    registry(&app)?.saved_tool_check(&model).await.map_err(|e| e.to_string())
 }
 
 /// Streams one assistant turn for a conversation.
@@ -1007,6 +1039,9 @@ pub fn run() {
             cancel_download,
             compare_models,
             stop_comparison,
+            check_tools,
+            stop_tool_check,
+            saved_tool_check,
             run_chat,
             stop_chat,
             rewind_to_prompt,

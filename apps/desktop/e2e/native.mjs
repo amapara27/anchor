@@ -412,6 +412,8 @@ try{
   checkpoint('quit-leaves-a-server-the-cli-is-using');
   {
     const {env,pid}=await startManaged();
+    assert.equal((await invoke('saved_tool_check',{model:'managed:1b'})).value,null,'nothing checked yet');
+    assert.match(JSON.stringify(await invoke('check_tools',{model:'managed:1b',onEvent})),/can't be given tools/,'the stand-in lists no tool support');
     const answer=cli(['chat','-m','managed:1b','stream 60','--json'],0,null,env);
     answer.catch(()=>{});
     await generating(env);

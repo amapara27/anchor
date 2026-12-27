@@ -23,10 +23,12 @@ pub mod ollama;
 pub mod server;
 pub mod status;
 pub mod storage;
+pub mod tool_check;
 
 pub use bench::{BenchProgress, RepeatsMode, Scenario, CATALOG, SUITE_ID, SUITE_VERSION};
 pub use db::{Conversation, Preset, StoredMessage, DEFAULT_PRESET_ID};
 pub use chat::ChatEvent;
+pub use tool_check::{ToolCheck, ToolCheckProgress};
 pub use ollama::{ChatMessage, ChatRequest, GenerateRequest, GenerationStats, PullProgress};
 
 use serde::Serialize;
