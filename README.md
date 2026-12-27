@@ -67,6 +67,8 @@ Open **Explore** to browse a curated catalog (filter by name, publisher or use c
 - **Long prompts.** Measures how long an installed Ollama model takes to start answering when a 4K, 16K or 32K context is mostly full, first with new text and then as the chat continues. Sizes that would not fit in memory are left out.
 - **Use from other apps.** Copyable `ollama run`, OpenAI-compatible base URL and a `curl` snippet for any installed model.
 
+How the checks and copies work, and their limits: [Checking and comparing models](docs/model-tools.md).
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/find-fit-128k-light.png">
   <img src="docs/screenshots/find-fit-128k-dark.png" alt="Anchor's model finder judging Llama 3.2 3B at 128K context">
@@ -238,6 +240,7 @@ Conventions worth knowing before contributing:
 | --- | --- |
 | [Benchmark methodology](docs/benchmark-methodology.md) | Workloads, timing formulas, validation and what has been checked live |
 | [Fit methodology](docs/fit-methodology.md) | How the memory verdict is computed and how accurate it is |
+| [Checking and comparing models](docs/model-tools.md) | Compare, tool-call check, long prompts, larger-context copies and the prompt cache limit |
 | [CLI guide](docs/cli-guide.md) | Workspace controls, every command and scripting |
 | [Development](docs/development.md) | The E2E test runner, releasing the app and publishing the CLI |
 

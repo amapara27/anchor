@@ -1,0 +1,100 @@
+# Checking and comparing models
+
+**Updated December 26, 2026**
+
+Memory fit and speed don't tell you everything about a local model. This page covers the parts of Anchor that answer the other questions: which answer you prefer, whether tool calls work, how long a long prompt takes, and how to give other apps a larger context. For each one it says what you get, how it works and where it can mislead you.
+
+| Feature | Question it answers | Where it is |
+|---|---|---|
+| [Compare](#compare) | Which model answers this prompt better? | **Compare** |
+| [Tool-call check](#tool-call-check) | Can a coding agent rely on this model's tool calls? | **Explore**, an installed model, **Tool calls** |
+| [Long prompts](#long-prompts) | How long until it answers when the prompt is long? | **Explore**, an installed model, **Long prompts** |
+| [Larger-context copy](#larger-context-copy) | Why does another app cut my prompts? | **Explore**, an installed model, **Use from other apps** |
+| [Prompt cache limit](#prompt-cache-limit) | Why does Ollama's memory keep growing? | Automatic |
+
+Compare is also in the terminal (`anchor models compare`). The checks and the copy button are in the desktop app only, and they work on Ollama models.
+
+Both checks run one at a time, keep going when you leave the page, and can be stopped from the bar at the bottom of the window. A stopped run isn't saved. Results stay on your Mac and belong to one exact model build, so a model that has been updated shows as not checked.
+
+## Compare
+
+Compare runs one prompt through two models, one after the other, and shows both answers with the generation speed.
+
+**How it works.** Both models get the same settings: temperature 0, seed 1, repeat penalty 1, and presence and frequency penalties 0. Without this, each model would use the defaults its publisher chose, and part of the difference would come from those. Thinking is turned off, so you compare answers and not reasoning text.
+
+**What to keep in mind.** These settings are fair, but they may not be the ones a model does best with. One prompt is also a small sample, so try several of your own before you choose.
+
+## Tool-call check
+
+Coding agents and assistants work by asking the model to call a tool, such as "read this file". A model can be fast and fluent and still get those calls wrong. **Check tool calls** asks 50 fixed questions and counts what came back:
+
+- **Right:** the correct tool with the correct values.
+- **Wrong type:** the correct values in the wrong form, such as `"5"` for `5`. Some apps accept this and strict ones reject it.
+- **Wrong:** a different tool, a wrong or missing value, more than one call, or no call when one was needed.
+
+The questions come in three groups: 20 with one tool, 20 where the model has to choose between several, and 10 where no tool fits and the right move is not to call one. Every miss can be opened to see the request, the expected call and what the model sent.
+
+**How it works.** The questions come from the public [Berkeley Function Calling Leaderboard](https://github.com/ShishirPatil/gorilla) (BFCL v4, Apache 2.0), picked by hand for having one clear answer. Each one goes to the model through Ollama's chat API with its tools attached, at a 4K context with randomness off. Anchor compares the call with a list of accepted answers. No other model judges the result, and no tool is actually run. The question file and the changes made to it are in [`crates/anchor-hub/assets/bfcl`](../crates/anchor-hub/assets/bfcl/README.md).
+
+Measured on an M4 with 16 GB:
+
+| Model | Right | Wrong type | Wrong | Time |
+|---|---:|---:|---:|---:|
+| Qwen 3.5 4B | 48 | 0 | 2 | 2 min 36 s |
+| Llama 3.2 3B (Q4_K_M) | 15 | 19 | 16 | 56 s |
+
+**What to keep in mind.**
+- It is a small test. A difference of a few questions between two models means little.
+- Every question needs at most one call. It doesn't cover several calls in a row or using what a tool returned.
+- The questions are public, so a model may have seen them in training.
+- A model that Ollama lists without tool support can't be checked, and Anchor says so.
+
+## Long prompts
+
+Before a model writes its first word, it has to read the whole prompt. A coding agent can send tens of thousands of tokens, so this wait can be much longer than the answer itself. **Measure wait** times it at a 4K, 16K and 32K context:
+
+- **First time:** seconds to the first word when all of the text is new, as when an agent opens a project.
+- **Next turn:** seconds to the first word when the same chat continues, so the model can reuse what it already read.
+
+**How it works.** For each size, Anchor unloads the model, loads it again at that context, and then sends a prompt that fills about 80% of it. Loading isn't part of the time. The prompt opens with a random number so nothing can be reused from an earlier one. A short second question in the same chat gives the next-turn time. The prompt length shown is the count Ollama reports, not an estimate.
+
+A size gets no result if Ollama cut the prompt or reused text that should have been new, and Anchor shows the reason. Sizes above the model's own limit, or that don't fit in GPU memory, are left out.
+
+Measured on an M4 with 16 GB, Ollama 0.40.15:
+
+| Model | Context | Prompt tokens | First time | Next turn |
+|---|---:|---:|---:|---:|
+| Qwen 3.5 4B | 4K | 3,384 | 7.5 s | 0.2 s |
+| | 16K | 13,606 | 32.9 s | 0.3 s |
+| | 32K | 27,228 | 76.1 s | 0.3 s |
+| Llama 3.2 3B (Q4_K_M) | 4K | 3,343 | 6.9 s | 0.1 s |
+| | 16K | 13,246 | 39.4 s | 0.2 s |
+| | 32K | 26,389 | 107.2 s | 0.5 s |
+
+**What to keep in mind.**
+- Each size is measured once. Other apps using the GPU, or a hot Mac, make it slower.
+- "Next turn" is the good case. If an app changes the start of its prompt, or you switch between long chats, the model may have to read everything again.
+- A new Ollama version can change these times. Anchor tells you when the version is different from the one measured.
+
+## Larger-context copy
+
+*Context* is how much text a model can take into account at once. Other apps often don't ask Ollama for a size, so they get its default, and a longer prompt is cut without an error. **Create** `model-32k` makes a copy of the model that always loads with the context picked at the top of Explore. Choose the copy's name in the other app.
+
+**How it works.** Anchor asks Ollama to create a model from the original with `num_ctx` set. The two share the same weight files: a copy of Llama 3.2 3B added 12 KB of disk. You can remove either one and the other keeps working. If the name is already taken, Anchor tells you which context it has and changes nothing. The same step is shown as a shell command if you prefer that.
+
+**What to keep in mind.**
+- A larger context needs more memory while the model is loaded. Anchor warns you when it doesn't fit, but still lets you create the copy.
+- The copy's own page still shows Ollama's default context, not the one it was made with.
+- If you update the original later, the copy keeps the old weights. Remove it and create it again.
+- Storage counts shared files once under **On disk**, but each model's own size is shown in full.
+
+## Prompt cache limit
+
+Ollama keeps past prompts in memory so that a chat can continue without reading everything again. On its main engine, llama-server, they can take up to 8 GiB on any Mac, on top of the model.
+
+**How it works.** When Anchor starts the server, it sets that limit to a sixteenth of the Mac's memory, between 512 MiB and 8 GiB. On a 16 GB Mac that is 1 GiB.
+
+**What to keep in mind.**
+- With the limit, going back to a long chat after using another one can mean reading it again. A chat of about 10,500 tokens took 30 seconds on an M4. Staying in the same chat isn't affected.
+- To choose your own limit, set `LLAMA_ARG_CACHE_RAM` (in MiB) before you open Anchor.
+- It doesn't apply to a server that was already running, or to models that use Ollama's MLX engine. The [fit methodology](fit-methodology.md#known-limits) has the measurements.
