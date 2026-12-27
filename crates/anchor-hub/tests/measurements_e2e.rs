@@ -725,13 +725,12 @@ async fn tool_check_scores_each_kind_of_call_and_keeps_only_finished_runs() {
     assert_eq!(requests.iter().filter(|r| r.is_string()).count(), 2, "unloaded halfway and at the end");
     // The result belongs to this build: an updated model reads as not checked.
     assert_eq!(registry.saved_tool_check("fixture:latest").await.unwrap().unwrap().finished_ms, check.finished_ms);
-    *server.digest.lock().unwrap() = "build-2";
-    assert!(registry.saved_tool_check("fixture:latest").await.unwrap().is_none());
     let all = registry.saved_checks().await.unwrap();
     assert_eq!(all["fixture:latest"].tool_check.as_ref().unwrap().answers.len(), 50);
     assert!(all["fixture:latest"].prompt_wait.is_none() && !all["fixture:latest"].prompt_wait_outdated);
     // An updated model is out of date, not never checked.
     *server.digest.lock().unwrap() = "build-2";
+    assert!(registry.saved_tool_check("fixture:latest").await.unwrap().is_none());
     let all = registry.saved_checks().await.unwrap();
     let updated = &all["fixture:latest"];
     assert!(updated.tool_check.is_none() && updated.tool_check_outdated && !updated.prompt_wait_outdated);
