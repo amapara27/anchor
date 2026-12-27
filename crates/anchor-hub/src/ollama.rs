@@ -262,6 +262,10 @@ pub struct GenerateRequest {
     pub num_ctx: Option<u32>,
     /// Sampling temperature (`options.temperature`). `None` leaves the default.
     pub temperature: Option<f32>,
+    /// Pins the seed and turns every repetition penalty off, overriding the
+    /// model's own defaults. Left out of saved benchmark plans, which never set it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fixed_sampling: bool,
 }
 
 impl GenerateRequest {
@@ -270,7 +274,8 @@ impl GenerateRequest {
     /// finishes, freeing RAM for the next model in a side-by-side comparison.
     ///
     /// `think: false` keeps thinking-capable models (e.g. qwen3) answering
-    /// directly, so both panes show answers rather than reasoning.
+    /// directly, so both panes show answers rather than reasoning. Sampling is
+    /// fixed so chance doesn't decide which answer looks better.
     pub fn for_comparison(model: impl Into<String>, prompt: impl Into<String>) -> Self {
         Self {
             model: model.into(),
@@ -280,7 +285,8 @@ impl GenerateRequest {
             keep_alive_secs: 0,
             think: Some(false),
             num_ctx: None,
-            temperature: None,
+            temperature: Some(0.0),
+            fixed_sampling: true,
         }
     }
 
@@ -306,6 +312,7 @@ impl GenerateRequest {
             think: Some(false),
             num_ctx: Some(num_ctx),
             temperature: Some(0.0),
+            fixed_sampling: false,
         }
     }
 }
@@ -793,6 +800,12 @@ where F: FnMut(&str) + Send {
     }
     if let Some(temperature) = req.temperature {
         options.insert("temperature".into(), temperature.into());
+    }
+    if req.fixed_sampling {
+        options.insert("seed".into(), 1.into());
+        options.insert("presence_penalty".into(), 0.into());
+        options.insert("frequency_penalty".into(), 0.into());
+        options.insert("repeat_penalty".into(), 1.into());
     }
     if !options.is_empty() {
         body["options"] = serde_json::Value::Object(options);

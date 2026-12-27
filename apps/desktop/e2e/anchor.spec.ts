@@ -448,6 +448,7 @@ test('comparison shows observed TTFT and benchmark distinguishes chunk rate from
   await nav(page,'Compare').click();
   await selectModel(page,'Model A model',catalog[0].name);
   await selectModel(page,'Model B model',catalog[1].name);
+  await expect(page.getByText('Both use the same fixed settings, with randomness off.')).toBeVisible();
   await page.getByLabel('Prompt',{exact:true}).fill('Compare measurement values');
   await page.getByRole('button',{name:'Run comparison',exact:true}).click();
   await expect(page.getByText('80 ms',{exact:true})).toHaveCount(2);

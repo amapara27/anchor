@@ -357,6 +357,7 @@ try {
     for (const { body } of compared) {
         assert.equal(body.options?.num_predict, undefined, 'no hidden answer cap');
         assert.equal(body.system, undefined, 'no added system prompt');
+        assert.deepEqual(body.options, { temperature: 0, seed: 1, presence_penalty: 0, frequency_penalty: 0, repeat_penalty: 1 }, 'both models get the same fixed settings');
     }
     for (const reason of ['stop', 'length']) {
         cutOff = reason === 'length';

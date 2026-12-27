@@ -579,6 +579,7 @@ impl Registry {
             think: None,
             num_ctx: None,
             temperature: None,
+            fixed_sampling: false,
         };
         self.generate(&req, |_| {}).await.map(|_| ())
     }

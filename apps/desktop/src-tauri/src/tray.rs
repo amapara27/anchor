@@ -156,6 +156,7 @@ fn warm_up(app: AppHandle, current: CurrentModel) {
             think: Some(false),
             num_ctx: None,
             temperature: None,
+            fixed_sampling: false,
         };
         let _ = registry.generate(&req, |_| {}).await;
     });
