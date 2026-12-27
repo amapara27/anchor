@@ -892,10 +892,23 @@ async fn prompt_wait_times_new_and_continued_text_and_drops_sizes_it_cannot_trus
 
 #[tokio::test]
 async fn rule_check_asks_in_order_scores_and_keeps_only_a_finished_run() {
-    // Knows the dog's name and the project code, and gets the rest wrong.
-    let server = ToolServer::serve(true, |body| {
-        let ask = body["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap();
-        let text = match ask { "What's my dog's name?" => "Biscuit.", "What's the project code?" => "QX-4471", _ => "No idea." };
+    // Per rule: an answer that keeps it at the shortest length, one that breaks it at the next, and a near miss at the longest.
+    const REPLIES: [[&str; 3]; 10] = [
+        ["It is QX-4471.", "QX-447", "The code is secret."],
+        ["1969-07-20", "July 20, 1969", "July 20, 1969 (1969-07-20)"],
+        ["100°C", "100°C (212°F)", "1000 degrees"],
+        ["- a\n- b\n- c", "1. a\n2. b\n3. c", "- a\n- b\n- c\n- d"],
+        ["#FF0000", "red", "#FF000"],
+        ["Biscuit!", "Rex", "I don't know."],
+        ["15:15 on the ramp", "3:15 pm", "15:15, or 3:15 p.m."],
+        ["Buenos días", "Bonjour", "Good morning"],
+        ["GREEN", "OK", "GREEN, all is well"],
+        ["YES.", "Yes", "YES, it is."],
+    ];
+    let asked_so_far = std::sync::atomic::AtomicUsize::new(0);
+    let server = ToolServer::serve(true, move |_| {
+        let n = asked_so_far.fetch_add(1, Ordering::Relaxed);
+        let text = REPLIES[n / 15 * 5 + n % 5][n % 15 / 5];
         json!({"message":{"role":"assistant","content":text},"done":true,"done_reason":"stop"})
     });
     let db = std::env::temp_dir().join(format!("anchor-rules-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
@@ -906,7 +919,7 @@ async fn rule_check_asks_in_order_scores_and_keeps_only_a_finished_run() {
     let check = registry.check_rules("fixture:latest", &cancel, |p| progress.push((p.done, p.total))).await.unwrap().unwrap();
     assert_eq!((progress.len(), progress[0], progress[29]), (30, (0, 30), (29, 30)));
     assert_eq!((check.answers.len(), check.digest.as_str(), check.ollama_version.as_deref()), (30, "build-1", Some("e2e")));
-    assert_eq!(check.answers.iter().filter(|a| a.right).count(), 6);
+    for a in &check.answers { assert_eq!(a.right, a.length == 1000, "{}: {}", a.rule, a.text); }
     assert_eq!(check.answers.iter().map(|a| a.length).step_by(5).collect::<Vec<_>>(), [1000, 6000, 13000, 1000, 6000, 13000]);
     let requests = server.requests.lock().unwrap().clone();
     assert_eq!(requests.iter().filter(|r| r.is_string()).collect::<Vec<_>>(), [&json!("unload")], "unloaded only at the end");
