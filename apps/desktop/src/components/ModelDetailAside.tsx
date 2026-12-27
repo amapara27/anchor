@@ -11,6 +11,7 @@ import { CodeBlock } from "./ui/CodeBlock";
 import { ToolCheckSection } from "./ToolCheckSection";
 import { ContextCopySection } from "./ContextCopySection";
 import { PromptWaitSection } from "./PromptWaitSection";
+import { RuleCheckSection } from "./RuleCheckSection";
 import { GhostButton, PrimaryButton } from "./PageHeader";
 import { DownloadProgressBar } from "./DownloadProgressBar";
 import { ChevronRightIcon, TrashIcon, XIcon } from "./icons";
@@ -95,6 +96,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
     </dl>
     {installed && <ToolCheckSection model={model.id} ollamaVersion={ollamaVersion} />}
     {installed && <PromptWaitSection model={hintModel} hardware={hardware} ollamaVersion={ollamaVersion} />}
+    {installed && <RuleCheckSection model={hintModel} hardware={hardware} ollamaVersion={ollamaVersion} />}
     <QuantTable model={model} context={fitCtx} hardware={hardware} onSelect={onSelectTag} />
     <details className="group border-t border-hair pt-3">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-fg-muted transition-colors hover:text-fg [&::-webkit-details-marker]:hidden"><ChevronRightIcon className="size-3.5 transition-transform group-open:rotate-90" />Memory breakdown & model details</summary>

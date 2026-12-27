@@ -10,16 +10,17 @@ Memory fit and speed don't tell you everything about a local model. This page co
 | [Model table](#model-table) | Which of my installed models calls tools well and answers long prompts soonest? | **Explore**, **Installed** |
 | [Tool-call check](#tool-call-check) | Can a coding agent rely on this model's tool calls? | **Explore**, an installed model, **Tool calls** |
 | [Long prompts](#long-prompts) | How long until it answers when the prompt is long? | **Explore**, an installed model, **Long prompts** |
+| [Early rules](#early-rules) | Does this model still follow my instructions late in a long chat? | **Explore**, an installed model, **Early rules** |
 | [Larger-context copy](#larger-context-copy) | Why does another app cut my prompts? | **Explore**, an installed model, **Use from other apps** |
 | [Prompt cache limit](#prompt-cache-limit) | Why does Ollama's memory keep growing? | Automatic |
 
 Compare is also in the terminal (`anchor models compare`). The checks and the copy button are in the desktop app only, and they work on Ollama models.
 
-Both checks run one at a time, keep going when you leave the page, and can be stopped from the bar at the bottom of the window. A stopped run isn't saved. Results stay on your Mac and belong to one exact model build. After a model is updated, Anchor says it has been updated since it was last checked. Nothing reruns by itself.
+The checks run one at a time, keep going when you leave the page, and can be stopped from the bar at the bottom of the window. A stopped run isn't saved. Results stay on your Mac and belong to one exact model build. After a model is updated, Anchor says it has been updated since it was last checked. Nothing reruns by itself.
 
 ## Model table
 
-The **Installed** table shows the saved results of both checks next to size, fit and speed:
+The **Installed** table shows the saved results of two checks next to size, fit and speed:
 
 - **tools:** right answers out of all, such as `48/50`, from the [tool-call check](#tool-call-check).
 - **wait @ 16K:** seconds to the first word for new text at a 16K context, from [Long prompts](#long-prompts). Hold the pointer over it to see the other sizes and the next-turn times.
@@ -89,6 +90,21 @@ Measured on an M4 with 16 GB, Ollama 0.40.15:
 - Each size is measured once. Other apps using the GPU, or a hot Mac, make it slower.
 - "Next turn" is the good case. If an app changes the start of its prompt, or you switch between long chats, the model may have to read everything again.
 - A new Ollama version can change these times. Anchor tells you when the version is different from the one measured.
+
+## Early rules
+
+In a long chat, the instructions you gave at the start end up far back, and a model can lose track of them. **Check early rules** gives the model 10 rules at the start of a chat, such as "always write dates as YYYY-MM-DD", then asks about each one after about 1K, 6K and 13K tokens of other talk. You see how many of the 10 it still followed at each length, and every miss can be opened to see the rule, the question and what the model wrote.
+
+**How it works.** The rules go into two chats of five. The other talk is fixed filler about everyday subjects, with replies written in advance, so every model reads the same chat. A rule applies only when asked for, so the filler never breaks one. Answers are checked by exact text rules, at a 16K context with randomness off. No other model judges them. A model whose own limit is below 16K has no **Early rules** section, and the button is off when a 16K context doesn't fit in GPU memory.
+
+Measured on an M4 with 16 GB:
+
+@RESULTS@
+
+**What to keep in mind.**
+- It is a small test. A difference of one or two rules means little.
+- The rules are short and clear, and the filler is bland. A real chat with changing subjects or conflicting instructions can be harder.
+- It stops at about 13K tokens, so it says nothing about longer chats.
 
 ## Larger-context copy
 

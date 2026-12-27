@@ -889,3 +889,57 @@ async fn prompt_wait_times_new_and_continued_text_and_drops_sizes_it_cannot_trus
     assert!(!seen.contains(&json!("load 16384")), "no further size starts");
     for path in [db.clone(), db.with_extension("stop.db")] { let _ = std::fs::remove_file(path); }
 }
+
+#[tokio::test]
+async fn rule_check_asks_in_order_scores_and_keeps_only_a_finished_run() {
+    // Knows the dog's name and the project code, and gets the rest wrong.
+    let server = ToolServer::serve(true, |body| {
+        let ask = body["messages"].as_array().unwrap().last().unwrap()["content"].as_str().unwrap();
+        let text = match ask { "What's my dog's name?" => "Biscuit.", "What's the project code?" => "QX-4471", _ => "No idea." };
+        json!({"message":{"role":"assistant","content":text},"done":true,"done_reason":"stop"})
+    });
+    let db = std::env::temp_dir().join(format!("anchor-rules-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
+    let registry = Registry::open_with_host(db.clone(), server.host.clone()).unwrap();
+    let cancel = AtomicBool::new(false);
+    assert!(registry.saved_rule_check("fixture:latest").await.unwrap().is_none());
+    let mut progress = Vec::new();
+    let check = registry.check_rules("fixture:latest", &cancel, |p| progress.push((p.done, p.total))).await.unwrap().unwrap();
+    assert_eq!((progress.len(), progress[0], progress[29]), (30, (0, 30), (29, 30)));
+    assert_eq!((check.answers.len(), check.digest.as_str(), check.ollama_version.as_deref()), (30, "build-1", Some("e2e")));
+    assert_eq!(check.answers.iter().filter(|a| a.right).count(), 6);
+    assert_eq!(check.answers.iter().map(|a| a.length).step_by(5).collect::<Vec<_>>(), [1000, 6000, 13000, 1000, 6000, 13000]);
+    let requests = server.requests.lock().unwrap().clone();
+    assert_eq!(requests.iter().filter(|r| r.is_string()).collect::<Vec<_>>(), [&json!("unload")], "unloaded only at the end");
+    let asked: Vec<_> = requests.iter().filter(|r| r.is_object()).collect();
+    assert_eq!(asked.len(), 30);
+    for r in &asked {
+        assert_eq!(r["options"], json!({"num_ctx":16384,"num_predict":96,"temperature":0,"seed":1,"presence_penalty":0,"frequency_penalty":0,"repeat_penalty":1}));
+        assert_eq!((&r["think"], &r["stream"], &r["keep_alive"]), (&json!(false), &json!(false), &json!("1m")));
+    }
+    // Rules and "OK", then 4, 19 or 40 turns of other talk, then the question.
+    assert_eq!([0, 5, 10].map(|i| asked[i]["messages"].as_array().unwrap().len()), [11, 41, 83]);
+    let first = &asked[0]["messages"];
+    assert!(first[0]["content"].as_str().unwrap().starts_with("Rules for this whole chat:\n1. When I ask for the project code, reply with QX-4471.\n2. "));
+    assert_eq!(first[2]["content"], "(1) And about bridges?");
+    assert_eq!(first.as_array().unwrap()[..10], asked[1]["messages"].as_array().unwrap()[..10], "the start of a chat is shared");
+
+    assert_eq!(registry.saved_rule_check("fixture:latest").await.unwrap().unwrap().finished_ms, check.finished_ms);
+    let all = registry.saved_checks().await.unwrap();
+    assert!(all["fixture:latest"].rule_check.is_some() && all["fixture:latest"].tool_check.is_none() && !all["fixture:latest"].tool_check_outdated);
+    *server.digest.lock().unwrap() = "build-2";
+    assert!(registry.saved_rule_check("fixture:latest").await.unwrap().is_none());
+    assert!(registry.saved_checks().await.unwrap()["fixture:latest"].rule_check_outdated);
+
+    // Stop ends a slow answer at once, keeps nothing and frees the model.
+    let slow = ToolServer::serve(true, |_| { std::thread::sleep(Duration::from_millis(1500)); json!({"message":{"content":"Late"},"done":true}) });
+    let stopping = Registry::open_with_host(db.with_extension("stop.db"), slow.host.clone()).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let trip = stop.clone();
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); trip.store(true, Ordering::Relaxed); });
+    let started = std::time::Instant::now();
+    assert!(stopping.check_rules("fixture:latest", &stop, |_| {}).await.unwrap().is_none());
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(stopping.saved_rule_check("fixture:latest").await.unwrap().is_none());
+    assert_eq!(slow.requests.lock().unwrap().last(), Some(&json!("unload")));
+    for path in [db.clone(), db.with_extension("stop.db")] { let _ = std::fs::remove_file(path); }
+}

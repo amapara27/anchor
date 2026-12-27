@@ -688,12 +688,33 @@ export interface ToolCheck {
   answers: ToolCheckAnswer[];
 }
 
+/** One question of the early-rules check. Mirrors `rule_check.rs`. */
+export interface RuleAnswer {
+  rule: string;
+  question: string;
+  /** Rough tokens of other talk before the question. */
+  length: number;
+  right: boolean;
+  text: string;
+}
+
+export interface RuleCheck {
+  model: string;
+  digest: string;
+  rule_set: string;
+  ollama_version: string | null;
+  finished_ms: number;
+  answers: RuleAnswer[];
+}
+
 /** Saved results for one installed build. */
 export interface SavedChecks {
   tool_check: ToolCheck | null;
   prompt_wait: PromptWait | null;
   /** No result for this build, but one for an earlier build of the same name. */
   tool_check_outdated: boolean;
+  rule_check: RuleCheck | null;
+  rule_check_outdated: boolean;
   prompt_wait_outdated: boolean;
 }
 

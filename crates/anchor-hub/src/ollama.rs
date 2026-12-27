@@ -1202,6 +1202,35 @@ pub(crate) async fn call_tools(
     Ok((reply.message.content, reply.message.tool_calls.unwrap_or_default().into_iter().map(|c| c.function).collect(), reply.done_reason.as_deref() == Some("length")))
 }
 
+/// One turn of a chat, not streamed, with the fixed settings of a comparison.
+pub(crate) async fn chat_once(
+    host: &str, model: &str, messages: &serde_json::Value, num_ctx: u32, num_predict: u64, cancel: &std::sync::atomic::AtomicBool,
+) -> Result<String> {
+    #[derive(Default, Deserialize)]
+    struct Message {
+        #[serde(default)]
+        content: String,
+    }
+    #[derive(Deserialize)]
+    struct Reply {
+        #[serde(default)]
+        message: Message,
+    }
+    require_local_model(host, model, cancel).await?;
+    let mut options = fixed_sampling();
+    options.insert("temperature".into(), 0.into());
+    options.insert("num_ctx".into(), num_ctx.into());
+    options.insert("num_predict".into(), num_predict.into());
+    // Not streamed, like `call_tools`, so Stop covers the whole wait.
+    let request = client_builder().connect_timeout(GENERATE_CONNECT_TIMEOUT).read_timeout(GENERATE_READ_TIMEOUT).build()?
+        .post(format!("{host}/api/chat"))
+        .json(&serde_json::json!({
+            "model": model, "messages": messages, "stream": false, "think": false, "keep_alive": "1m", "options": options,
+        }));
+    let reply: Reply = checked(send_cancellable(request, cancel).await?).await?.json().await?;
+    Ok(reply.message.content)
+}
+
 /// Options that leave nothing to chance beyond the temperature: one seed, no repetition penalties.
 fn fixed_sampling() -> serde_json::Map<String, serde_json::Value> {
     [("seed", 1), ("presence_penalty", 0), ("frequency_penalty", 0), ("repeat_penalty", 1)].into_iter().map(|(k, v)| (k.into(), v.into())).collect()

@@ -14,7 +14,7 @@ use anchor_core::{BenchRun, HardwareProfile, HwIdentity, Model, StorageScan};
 use anchor_hub::server::{self, EnsureOutcome};
 use anchor_hub::{
     BenchProgress, ChatEvent, CompareEvent, Conversation, GenerationStats, Preset,
-    PromptWait, PullProgress, Registry, RepeatsMode, StoredMessage, ToolCheck, ToolCheckProgress,
+    PromptWait, PullProgress, Registry, RepeatsMode, RuleCheck, StoredMessage, ToolCheck, ToolCheckProgress,
 };
 use anchor_system::Profiler;
 use tauri::ipc::Channel;
@@ -60,6 +60,7 @@ struct ServerState {
     bench_cancel: AtomicBool,
     comparison_cancel: AtomicBool,
     tool_check_cancel: AtomicBool,
+    rule_check_cancel: AtomicBool,
     prompt_wait_cancel: AtomicBool,
     mlx_download: Mutex<Option<std::sync::Arc<AtomicBool>>>,
     work: Mutex<Option<std::fs::File>>,
@@ -324,6 +325,35 @@ async fn compare_models(
 #[tauri::command]
 fn stop_comparison(app: AppHandle) {
     app.state::<ServerState>().comparison_cancel.store(true, Ordering::Relaxed);
+}
+
+/// Runs the early-rules check, otherwise like [`check_tools`].
+#[tauri::command]
+async fn check_rules(app: AppHandle, model: String, on_event: Channel<ToolCheckProgress>) -> Result<(), String> {
+    let state = app.state::<ServerState>();
+    state.rule_check_cancel.store(false, Ordering::Relaxed);
+    ensure_server(&app).await?;
+    let registry = registry(&app)?;
+    let _run = state.compare_lock.lock().await;
+    let _work = state.start_work(&registry)?;
+    state.note_load(&registry, &model).await;
+    registry
+        .check_rules(&model, &state.rule_check_cancel, |progress| {
+            let _ = on_event.send(progress);
+        })
+        .await
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn stop_rule_check(app: AppHandle) {
+    app.state::<ServerState>().rule_check_cancel.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+async fn saved_rule_check(app: AppHandle, model: String) -> Result<Option<RuleCheck>, String> {
+    registry(&app)?.saved_rule_check(&model).await.map_err(|e| e.to_string())
 }
 
 /// Runs the tool-call check on one model and saves the result, unless it is
@@ -1086,6 +1116,9 @@ pub fn run() {
             check_tools,
             stop_tool_check,
             saved_tool_check,
+            check_rules,
+            stop_rule_check,
+            saved_rule_check,
             create_context_copy,
             measure_prompt_wait,
             stop_prompt_wait,
@@ -1165,6 +1198,7 @@ fn shut_down(app: &AppHandle) {
     state.bench_cancel.store(true, Ordering::Relaxed);
     state.comparison_cancel.store(true, Ordering::Relaxed);
     state.tool_check_cancel.store(true, Ordering::Relaxed);
+    state.rule_check_cancel.store(true, Ordering::Relaxed);
     state.prompt_wait_cancel.store(true, Ordering::Relaxed);
     for chat in state.chats.lock().unwrap().values() {
         chat.store(true, Ordering::Relaxed);

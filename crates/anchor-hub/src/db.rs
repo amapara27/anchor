@@ -457,15 +457,16 @@ const V15: &str = "
     );
 ";
 
-pub(crate) fn save_tool_check(conn: &Connection, check: &crate::ToolCheck) -> Result<()> {
+/// Saves a tool-call or rule check; the question set tells them apart.
+pub(crate) fn save_check(conn: &Connection, digest: &str, question_set: &str, finished_ms: i64, report: &impl serde::Serialize) -> Result<()> {
     conn.execute(
         "INSERT OR REPLACE INTO tool_checks (digest, question_set, finished_ms, report_json) VALUES (?1, ?2, ?3, ?4)",
-        rusqlite::params![check.digest, check.question_set, check.finished_ms, serde_json::to_string(check)?],
+        rusqlite::params![digest, question_set, finished_ms, serde_json::to_string(report)?],
     )?;
     Ok(())
 }
 
-pub(crate) fn read_tool_check(conn: &Connection, digest: &str, question_set: &str) -> Result<Option<crate::ToolCheck>> {
+pub(crate) fn read_check<T: serde::de::DeserializeOwned>(conn: &Connection, digest: &str, question_set: &str) -> Result<Option<T>> {
     use rusqlite::OptionalExtension;
     let report: Option<String> = conn
         .query_row("SELECT report_json FROM tool_checks WHERE digest = ?1 AND question_set = ?2", [digest, question_set], |r| r.get(0))

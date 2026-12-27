@@ -201,7 +201,7 @@ impl Registry {
             finished_ms: crate::chat::now_ms(),
             answers,
         };
-        db::save_tool_check(&self.connect()?, &check)?;
+        db::save_check(&self.connect()?, &check.digest, QUESTION_SET, check.finished_ms, &check)?;
         Ok(Some(check))
     }
 
@@ -242,6 +242,6 @@ impl Registry {
     /// The saved check for the build installed now, if it has been checked with these questions.
     pub async fn saved_tool_check(&self, model: &str) -> Result<Option<ToolCheck>> {
         let Some(digest) = ollama::digest_of(&self.host, model).await? else { return Ok(None) };
-        db::read_tool_check(&self.connect()?, &digest, QUESTION_SET)
+        db::read_check(&self.connect()?, &digest, QUESTION_SET)
     }
 }

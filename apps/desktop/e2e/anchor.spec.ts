@@ -118,7 +118,16 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             Object.assign(answers[45],{outcome:'wrong',prompt:'Who won the FIFA World Cup 2010?',reason:'Called stock_ticker, but no tool fits this request',calls:[{name:'stock_ticker',arguments:{company_name:'FIFA',ticker_symbol:'FIFA',exchange:'NYSE'}}]});
             state.toolChecks={...state.toolChecks,[args.model]:{model:args.model,digest:'build',question_set:'test',ollama_version:state.version,finished_ms:Date.now(),answers}};return;
           }
-          case 'saved_checks': return structuredClone(Object.fromEntries(state.models.map((m:any)=>[m.id,{tool_check:state.toolChecks?.[m.id]??null,prompt_wait:state.promptWaits?.[m.id]??null,tool_check_outdated:false,prompt_wait_outdated:false,...state.outdated?.[m.id]}])));
+          case 'saved_checks': return structuredClone(Object.fromEntries(state.models.map((m:any)=>[m.id,{tool_check:state.toolChecks?.[m.id]??null,prompt_wait:state.promptWaits?.[m.id]??null,tool_check_outdated:false,prompt_wait_outdated:false,rule_check:state.ruleChecks?.[m.id]??null,rule_check_outdated:false,...state.outdated?.[m.id]}])));
+          case 'saved_rule_check': return structuredClone(state.ruleChecks?.[args.model] ?? null);
+          case 'stop_rule_check':state.ruleStop=true;return;
+          case 'check_rules': {
+            state.ruleStop=false;
+            for(let done=0;done<30;done++) {if(state.ruleStop)return;emit(args.onEvent,{done,total:30});await sleep(15);}
+            const answers=Array.from({length:30},(_,i)=>({rule:'Rule '+i%10,question:'Question about rule '+i%10,length:[1000,6000,13000][Math.floor(i%15/5)],right:true,text:'Fine'}));
+            Object.assign(answers[14],{rule:'Always write dates as YYYY-MM-DD.',right:false,text:'People landed on July 20, 1969.'});
+            state.ruleChecks={...state.ruleChecks,[args.model]:{model:args.model,digest:'build',rule_set:'test',ollama_version:'0.11',finished_ms:Date.now(),answers}};return;
+          }
           case 'saved_prompt_wait': return structuredClone(state.promptWaits?.[args.model] ?? null);
           case 'stop_prompt_wait':state.waitStop=true;return;
           case 'measure_prompt_wait': {
@@ -1289,5 +1298,37 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(tool.getByRole('button',{name:'Check tool calls',exact:true})).toBeEnabled();
     await expect(long.getByRole('button',{name:'Measure wait',exact:true})).toBeEnabled();
     expect(await page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='check_tools'||c.cmd==='measure_prompt_wait').length),'nothing reruns by itself').toBe(0);
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('early-rules check runs, stops, survives navigation and lists the misses at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page);
+    await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
+    const section=page.getByRole('region',{name:'Model inspector'}).getByRole('region',{name:'Early rules'});
+    const start=section.getByRole('button',{name:'Check early rules',exact:true});
+    await expect(section).toContainText('This gives 10 rules at the start');
+    await start.click();
+    await expect(section).toContainText(/Question \d+ of 30/);
+    await section.getByRole('button',{name:'Stop',exact:true}).click();
+    await expect(start).toBeEnabled();
+    await expect(section.getByRole('table')).toHaveCount(0);
+
+    await start.click();
+    await nav(page,'Settings').click();
+    const activity=page.getByRole('status',{name:'Activity'});
+    await expect(activity).toContainText('Checking early rules on '+catalog[0].id);
+    await expect(activity).toHaveCount(0);
+    await nav(page,'Explore').click();
+    await expect(section.getByRole('row',{name:'1K tokens 10 of 10'})).toBeVisible();
+    await expect(section.getByRole('row',{name:'6K tokens 10 of 10'})).toBeVisible();
+    await expect(section.getByRole('row',{name:'13K tokens 9 of 10'})).toBeVisible();
+    await expect(section).toContainText('so check again');
+    await section.getByText('See the miss',{exact:true}).click();
+    await expect(section).toContainText('People landed on July 20, 1969.');
+    expect(await section.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await section.screenshot({path:test.info().outputPath('rule-check-'+width+'-'+theme+'.png')});
   });
 }

@@ -24,12 +24,14 @@ pub mod prompt_wait;
 pub mod server;
 pub mod status;
 pub mod storage;
+pub mod rule_check;
 pub mod tool_check;
 
 pub use bench::{BenchProgress, RepeatsMode, Scenario, CATALOG, SUITE_ID, SUITE_VERSION};
 pub use db::{Conversation, Preset, StoredMessage, DEFAULT_PRESET_ID};
 pub use chat::ChatEvent;
 pub use prompt_wait::{PromptWait, PromptWaitSize};
+pub use rule_check::RuleCheck;
 pub use tool_check::{ToolCheck, ToolCheckProgress};
 pub use ollama::{ChatMessage, ChatRequest, ContextCopy, GenerateRequest, GenerationStats, PullProgress};
 
@@ -218,6 +220,8 @@ pub struct SavedChecks {
     pub prompt_wait: Option<PromptWait>,
     /// No result for this build, but one for an earlier build of the same name.
     pub tool_check_outdated: bool,
+    pub rule_check: Option<RuleCheck>,
+    pub rule_check_outdated: bool,
     pub prompt_wait_outdated: bool,
 }
 
@@ -279,12 +283,15 @@ impl Registry {
         installed
             .into_iter()
             .map(|(model, digest)| {
-                let tool_check = db::read_tool_check(&conn, &digest, tool_check::QUESTION_SET)?;
+                let tool_check: Option<ToolCheck> = db::read_check(&conn, &digest, tool_check::QUESTION_SET)?;
+                let rule_check: Option<RuleCheck> = db::read_check(&conn, &digest, rule_check::RULE_SET)?;
                 let prompt_wait = db::read_prompt_wait(&conn, &digest)?;
                 let checks = SavedChecks {
                     tool_check_outdated: tool_check.is_none() && db::has_tool_check(&conn, &model, tool_check::QUESTION_SET)?,
                     prompt_wait_outdated: prompt_wait.is_none() && db::has_prompt_wait(&conn, &model)?,
                     tool_check,
+                    rule_check_outdated: rule_check.is_none() && db::has_tool_check(&conn, &model, rule_check::RULE_SET)?,
+                    rule_check,
                     prompt_wait,
                 };
                 Ok((model, checks))
