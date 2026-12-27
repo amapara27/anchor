@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { PromptWait } from "../types";
 import { recordUse } from "./lastUsed";
-import { refreshSavedChecks } from "./useSavedChecks";
+import { refreshSavedChecks, useSavedChecks } from "./useSavedChecks";
 
 interface State {
   /** Model being measured, or null when idle. */
@@ -56,7 +56,8 @@ export function stopPromptWait() {
 }
 
 export function usePromptWait(model?: string) {
-  // Reread each time a model opens: it may have been updated since.
-  useEffect(() => { if (model) void load(model); }, [model]);
+  // Reread when a model opens or the saved results change: it may have been updated since.
+  const checks = useSavedChecks();
+  useEffect(() => { if (model) void load(model); }, [model, checks]);
   return useSyncExternalStore(subscribe, () => state);
 }

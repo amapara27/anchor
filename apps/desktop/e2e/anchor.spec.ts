@@ -118,7 +118,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             Object.assign(answers[45],{outcome:'wrong',prompt:'Who won the FIFA World Cup 2010?',reason:'Called stock_ticker, but no tool fits this request',calls:[{name:'stock_ticker',arguments:{company_name:'FIFA',ticker_symbol:'FIFA',exchange:'NYSE'}}]});
             state.toolChecks={...state.toolChecks,[args.model]:{model:args.model,digest:'build',question_set:'test',ollama_version:state.version,finished_ms:Date.now(),answers}};return;
           }
-          case 'saved_checks': return structuredClone(Object.fromEntries(state.models.map((m:any)=>[m.id,{tool_check:state.toolChecks?.[m.id]??null,prompt_wait:state.promptWaits?.[m.id]??null}])));
+          case 'saved_checks': return structuredClone(Object.fromEntries(state.models.map((m:any)=>[m.id,{tool_check:state.toolChecks?.[m.id]??null,prompt_wait:state.promptWaits?.[m.id]??null,tool_check_outdated:false,prompt_wait_outdated:false,...state.outdated?.[m.id]}])));
           case 'saved_prompt_wait': return structuredClone(state.promptWaits?.[args.model] ?? null);
           case 'stop_prompt_wait':state.waitStop=true;return;
           case 'measure_prompt_wait': {
@@ -1234,10 +1234,10 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await page.setViewportSize({width:1440,height:900});
     await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
     // The third model is never checked, so it stays last in both sorts.
-    await boot(page,{installed:[{},{},{id:'unchecked:1b',name:'unchecked:1b'}]});
+    await boot(page,{installed:[{arch:llamaArch},{arch:llamaArch},{id:'unchecked:1b',name:'unchecked:1b'}]});
     await page.evaluate(([a,b])=>{
       const state=(window as any).__e2e;
-      const check=(model:string,right:number)=>({model,digest:model,question_set:'test',ollama_version:'0.12',finished_ms:1,answers:Array.from({length:50},(_,i)=>({id:'q'+i,outcome:i<right?'right':'wrong'}))});
+      const check=(model:string,right:number)=>({model,digest:model,question_set:'test',ollama_version:'0.12',finished_ms:1,answers:Array.from({length:50},(_,i)=>({id:'q'+i,kind:'one',outcome:i<right?'right':'wrong',prompt:'Request '+i,tools:[],reason:'Wrong',expected:null,calls:[],text:''}))});
       const wait=(model:string,ms:number)=>({model,digest:model,ollama_version:'0.12',finished_ms:1,failed:[],sizes:[4096,16384].map(n=>({num_ctx:n,prompt_tokens:n*0.8,first_ms:n===4096?ms/4:ms,next_ms:420,next_reused_tokens:null}))});
       state.toolChecks={[a]:check(a,15),[b]:check(b,48)};
       state.promptWaits={[a]:wait(a,18000),[b]:wait(b,39000)};
@@ -1263,5 +1263,31 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     expect(await list.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await list.screenshot({path:test.info().outputPath('model-checks-'+width+'-'+theme+'.png')});
+
+    // An older Ollama is flagged, and an updated model says so instead of looking unchecked.
+    await page.setViewportSize({width:1440,height:900});
+    await page.evaluate(([a,b])=>{
+      const state=(window as any).__e2e;
+      state.toolChecks[a].ollama_version='0.11';state.promptWaits[a].ollama_version='0.11';
+      delete state.toolChecks[b];delete state.promptWaits[b];
+      state.outdated={[b]:{tool_check_outdated:true,prompt_wait_outdated:true}};
+    },[catalog[0].id,catalog[1].id]);
+    await page.getByRole('button',{name:'Refresh installed models'}).click();
+    const updated='This model has been updated since it was last checked.';
+    await expect(row(first).getByText('stale',{exact:true})).toHaveCount(2); // decode is not measured here
+    await expect(row(second).getByTitle(updated)).toHaveCount(2);
+    await list.screenshot({path:test.info().outputPath('model-checks-stale-'+width+'-'+theme+'.png')});
+    await page.setViewportSize({width,height:900});
+    const inspector=page.getByRole('region',{name:'Model inspector'});
+    const tool=inspector.getByRole('region',{name:'Tool calls'}),long=inspector.getByRole('region',{name:'Long prompts'});
+    await row(first).click();
+    await expect(tool).toContainText('Ollama is now 0.12, so check again.');
+    await expect(long).toContainText('Ollama is now 0.12, so measure again.');
+    await row(second).click();
+    await expect(tool).toContainText(updated);
+    await expect(long).toContainText(updated);
+    await expect(tool.getByRole('button',{name:'Check tool calls',exact:true})).toBeEnabled();
+    await expect(long.getByRole('button',{name:'Measure wait',exact:true})).toBeEnabled();
+    expect(await page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='check_tools'||c.cmd==='measure_prompt_wait').length),'nothing reruns by itself').toBe(0);
   });
 }

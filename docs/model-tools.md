@@ -7,6 +7,7 @@ Memory fit and speed don't tell you everything about a local model. This page co
 | Feature | Question it answers | Where it is |
 |---|---|---|
 | [Compare](#compare) | Which model answers this prompt better? | **Compare** |
+| [Model table](#model-table) | Which of my installed models calls tools well and answers long prompts soonest? | **Explore**, **Installed** |
 | [Tool-call check](#tool-call-check) | Can a coding agent rely on this model's tool calls? | **Explore**, an installed model, **Tool calls** |
 | [Long prompts](#long-prompts) | How long until it answers when the prompt is long? | **Explore**, an installed model, **Long prompts** |
 | [Larger-context copy](#larger-context-copy) | Why does another app cut my prompts? | **Explore**, an installed model, **Use from other apps** |
@@ -14,7 +15,20 @@ Memory fit and speed don't tell you everything about a local model. This page co
 
 Compare is also in the terminal (`anchor models compare`). The checks and the copy button are in the desktop app only, and they work on Ollama models.
 
-Both checks run one at a time, keep going when you leave the page, and can be stopped from the bar at the bottom of the window. A stopped run isn't saved. Results stay on your Mac and belong to one exact model build, so a model that has been updated shows as not checked.
+Both checks run one at a time, keep going when you leave the page, and can be stopped from the bar at the bottom of the window. A stopped run isn't saved. Results stay on your Mac and belong to one exact model build. After a model is updated, Anchor says it has been updated since it was last checked. Nothing reruns by itself.
+
+## Model table
+
+The **Installed** table shows the saved results of both checks next to size, fit and speed:
+
+- **tools:** right answers out of all, such as `48/50`, from the [tool-call check](#tool-call-check).
+- **wait @ 16K:** seconds to the first word for new text at a 16K context, from [Long prompts](#long-prompts). Hold the pointer over it to see the other sizes and the next-turn times.
+
+Press either heading to sort by it, and press it again to go back. Models without a value go last.
+
+**How it works.** The table only reads what you have already run. A dash means there is no value: the model hasn't been checked, it was updated since, or it has no 16K result. A value marked **stale** was measured on a different Ollama version than the one running now.
+
+**What to keep in mind.** There is no overall score. The two columns answer different questions, and small differences in either mean little. They are hidden when the window is too narrow for them.
 
 ## Compare
 

@@ -2,6 +2,8 @@ import { useSyncExternalStore } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { SavedChecks } from "../types";
 
+export const OUTDATED = "This model has been updated since it was last checked.";
+
 // Saved tool-call checks and long-prompt waits of the installed builds, keyed by model id.
 let byModel: Record<string, SavedChecks> = {};
 let started = false;

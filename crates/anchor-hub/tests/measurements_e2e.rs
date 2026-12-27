@@ -729,7 +729,12 @@ async fn tool_check_scores_each_kind_of_call_and_keeps_only_finished_runs() {
     assert!(registry.saved_tool_check("fixture:latest").await.unwrap().is_none());
     let all = registry.saved_checks().await.unwrap();
     assert_eq!(all["fixture:latest"].tool_check.as_ref().unwrap().answers.len(), 50);
-    assert!(all["fixture:latest"].prompt_wait.is_none());
+    assert!(all["fixture:latest"].prompt_wait.is_none() && !all["fixture:latest"].prompt_wait_outdated);
+    // An updated model is out of date, not never checked.
+    *server.digest.lock().unwrap() = "build-2";
+    let all = registry.saved_checks().await.unwrap();
+    let updated = &all["fixture:latest"];
+    assert!(updated.tool_check.is_none() && updated.tool_check_outdated && !updated.prompt_wait_outdated);
 
     // Stop ends a slow answer at once, keeps nothing and frees the model.
     let slow = ToolServer::start(true, Duration::from_millis(1500), vec![]);
@@ -866,7 +871,9 @@ async fn prompt_wait_times_new_and_continued_text_and_drops_sizes_it_cannot_trus
     assert_eq!(registry.saved_checks().await.unwrap()["fixture:latest"].prompt_wait.as_ref().unwrap().sizes.len(), 2);
     *server.digest.lock().unwrap() = "build-2";
     assert!(registry.saved_prompt_wait("fixture:latest").await.unwrap().is_none());
-    assert!(registry.saved_checks().await.unwrap()["fixture:latest"].prompt_wait.is_none());
+    let all = registry.saved_checks().await.unwrap();
+    let updated = &all["fixture:latest"];
+    assert!(updated.prompt_wait.is_none() && updated.prompt_wait_outdated && !updated.tool_check_outdated);
 
     // Stop ends a slow answer at once, keeps nothing and frees the model.
     let slow = ToolServer::serve(true, |_| { std::thread::sleep(Duration::from_millis(1500)); json!({"message":{"content":"Late"},"done":true,"prompt_eval_count":3000}) });

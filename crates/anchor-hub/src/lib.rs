@@ -216,6 +216,9 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct SavedChecks {
     pub tool_check: Option<ToolCheck>,
     pub prompt_wait: Option<PromptWait>,
+    /// No result for this build, but one for an earlier build of the same name.
+    pub tool_check_outdated: bool,
+    pub prompt_wait_outdated: bool,
 }
 
 /// The unified registry of locally known models.
@@ -276,9 +279,13 @@ impl Registry {
         installed
             .into_iter()
             .map(|(model, digest)| {
+                let tool_check = db::read_tool_check(&conn, &digest, tool_check::QUESTION_SET)?;
+                let prompt_wait = db::read_prompt_wait(&conn, &digest)?;
                 let checks = SavedChecks {
-                    tool_check: db::read_tool_check(&conn, &digest, tool_check::QUESTION_SET)?,
-                    prompt_wait: db::read_prompt_wait(&conn, &digest)?,
+                    tool_check_outdated: tool_check.is_none() && db::has_tool_check(&conn, &model, tool_check::QUESTION_SET)?,
+                    prompt_wait_outdated: prompt_wait.is_none() && db::has_prompt_wait(&conn, &model)?,
+                    tool_check,
+                    prompt_wait,
                 };
                 Ok((model, checks))
             })

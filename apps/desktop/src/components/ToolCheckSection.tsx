@@ -1,5 +1,6 @@
 import type { ToolCheck, ToolCheckAnswer, ToolCheckCall } from "../types";
 import { startToolCheck, stopToolCheck, useToolCheck } from "../lib/useToolCheck";
+import { OUTDATED, useSavedChecks } from "../lib/useSavedChecks";
 import { ChevronRightIcon } from "./icons";
 
 const KINDS = [
@@ -14,9 +15,10 @@ const OUTCOMES = [
 ] as const;
 
 /** Whether the model's tool calls work, counted on fixed requests with every miss open to inspection. */
-export function ToolCheckSection({ model }: { model: string }) {
+export function ToolCheckSection({ model, ollamaVersion }: { model: string; ollamaVersion: string | null }) {
   const { running, progress, failed, saved } = useToolCheck(model);
   const mine = running === model;
+  const outdated = useSavedChecks()[model]?.tool_check_outdated;
   return <section aria-label="Tool calls" className="flex flex-col gap-3 border-t border-hair pt-4">
     <div className="flex items-baseline justify-between gap-3 text-[13px]">
       <h3 className="text-fg-muted">Tool calls</h3>
@@ -25,16 +27,17 @@ export function ToolCheckSection({ model }: { model: string }) {
         : <button disabled={running != null} title={running ? "Another model is being checked" : undefined} onClick={() => void startToolCheck(model)} className="text-[12px] text-accent-text disabled:text-fg-subtle">{saved ? "Check again" : "Check tool calls"}</button>}
     </div>
     {failed?.model === model && <p role="alert" className="text-[12px] text-danger">{failed.message}</p>}
-    {saved ? <Result check={saved} /> :
-      saved === null && !mine && <p className="text-xs leading-relaxed text-fg-muted">Coding agents and assistants work by calling tools. This asks 50 fixed questions, which takes from one to several minutes, and shows every call that was wrong.</p>}
+    {saved ? <Result check={saved} current={ollamaVersion} /> :
+      saved === null && !mine && (outdated ? <p className="text-xs leading-relaxed text-warn">{OUTDATED}</p> : <p className="text-xs leading-relaxed text-fg-muted">Coding agents and assistants work by calling tools. This asks 50 fixed questions, which takes from one to several minutes, and shows every call that was wrong.</p>)}
   </section>;
 }
 
-function Result({ check }: { check: ToolCheck }) {
+function Result({ check, current }: { check: ToolCheck; current: string | null }) {
+  const version = check.ollama_version;
   const count = (kind: string | null, outcome: string) => check.answers.filter(a => (!kind || a.kind === kind) && a.outcome === outcome).length;
   const misses = check.answers.filter(a => a.outcome !== "right");
   return <div className="flex flex-col gap-3">
-    <p className="text-[13px]"><span className="data">{count(null, "right")} of {check.answers.length}</span> right on this Mac, with this build.</p>
+    <p className="text-[13px]"><span className="data">{count(null, "right")} of {check.answers.length}</span> right on this Mac, with this build.{version && current && version !== current && <span className="text-warn"> Ollama is now {current}, so check again.</span>}</p>
     <table className="w-full text-[12px]">
       <thead><tr className="text-fg-muted"><th scope="col" className="pb-1 text-left font-normal">Request</th>{OUTCOMES.map(o => <th key={o.outcome} scope="col" className="whitespace-nowrap pb-1 pl-2 text-right font-normal">{o.label}</th>)}</tr></thead>
       <tbody>{KINDS.map(k => <tr key={k.kind}><th scope="row" className="py-0.5 text-left font-normal">{k.label}</th>{OUTCOMES.map(o => <td key={o.outcome} className="data py-0.5 pl-2 text-right">{count(k.kind, o.outcome)}</td>)}</tr>)}</tbody>

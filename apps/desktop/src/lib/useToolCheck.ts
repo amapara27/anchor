@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { ToolCheck, ToolCheckProgress } from "../types";
 import { recordUse } from "./lastUsed";
-import { refreshSavedChecks } from "./useSavedChecks";
+import { refreshSavedChecks, useSavedChecks } from "./useSavedChecks";
 
 interface State {
   /** Model being checked, or null when idle. */
@@ -61,7 +61,8 @@ export function useToolCheck(): Omit<State, "saved">;
 export function useToolCheck(model: string): Omit<State, "saved"> & { saved: ToolCheck | null | undefined };
 export function useToolCheck(model?: string) {
   const current = useSyncExternalStore(subscribe, () => state);
-  // Reread each time a model opens: it may have been updated since.
-  useEffect(() => { if (model) void load(model); }, [model]);
+  // Reread when a model opens or the saved results change: it may have been updated since.
+  const checks = useSavedChecks();
+  useEffect(() => { if (model) void load(model); }, [model, checks]);
   return { ...current, saved: model ? current.saved[model] : undefined };
 }

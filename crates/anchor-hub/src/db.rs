@@ -473,6 +473,12 @@ pub(crate) fn read_tool_check(conn: &Connection, digest: &str, question_set: &st
     Ok(report.map(|r| serde_json::from_str(&r)).transpose()?)
 }
 
+/// Whether any build installed under this name has been checked with these questions.
+pub(crate) fn has_tool_check(conn: &Connection, model: &str, question_set: &str) -> Result<bool> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM tool_checks WHERE json_extract(report_json, '$.model') = ?1 AND question_set = ?2)";
+    Ok(conn.query_row(sql, [model, question_set], |r| r.get(0))?)
+}
+
 /// Long-prompt waits, the latest per exact build. A new table only, like [`V15`].
 const V16: &str = "
     CREATE TABLE IF NOT EXISTS prompt_waits (
@@ -496,6 +502,12 @@ pub(crate) fn read_prompt_wait(conn: &Connection, digest: &str) -> Result<Option
         .query_row("SELECT report_json FROM prompt_waits WHERE digest = ?1", [digest], |r| r.get(0))
         .optional()?;
     Ok(report.map(|r| serde_json::from_str(&r)).transpose()?)
+}
+
+/// Whether any build installed under this name has been measured.
+pub(crate) fn has_prompt_wait(conn: &Connection, model: &str) -> Result<bool> {
+    let sql = "SELECT EXISTS(SELECT 1 FROM prompt_waits WHERE json_extract(report_json, '$.model') = ?1)";
+    Ok(conn.query_row(sql, [model], |r| r.get(0))?)
 }
 
 /// Brings the database up to [`SCHEMA_VERSION`]. Idempotent.

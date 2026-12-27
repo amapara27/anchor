@@ -1,6 +1,7 @@
 import type { HardwareProfile, PromptWait } from "../types";
 import { formatContext } from "../lib/format";
 import { hardwareHint, type HintModel } from "../lib/hint";
+import { OUTDATED, useSavedChecks } from "../lib/useSavedChecks";
 import { startPromptWait, stopPromptWait, usePromptWait } from "../lib/usePromptWait";
 
 const SIZES = [4096, 16384, 32768];
@@ -15,6 +16,7 @@ export function PromptWaitSection({ model, hardware, ollamaVersion }: {
   const { running, size, failed, saved } = usePromptWait(model.id);
   const mine = running === model.id;
   const result = saved[model.id];
+  const outdated = useSavedChecks()[model.id]?.prompt_wait_outdated;
   const possible = SIZES.filter(s => s <= model.contextTokens);
   if (possible.length === 0) return null;
   const tierAt = (s: number) => hardwareHint(model, hardware, s).tier;
@@ -29,7 +31,7 @@ export function PromptWaitSection({ model, hardware, ollamaVersion }: {
     </div>
     {failed?.model === model.id && <p role="alert" className="text-[12px] text-danger">{failed.message}</p>}
     {result ? <Result result={result} current={ollamaVersion} /> :
-      result === null && !mine && sizes.length > 0 && <p className="text-xs leading-relaxed text-fg-muted">Coding agents send long prompts, and a model reads all of it before it answers. This measures that wait with the context mostly full, at {sizeList(sizes)}. Large sizes can take a few minutes.</p>}
+      result === null && !mine && (outdated ? <p className="text-xs leading-relaxed text-warn">{OUTDATED}</p> : sizes.length > 0 && <p className="text-xs leading-relaxed text-fg-muted">Coding agents send long prompts, and a model reads all of it before it answers. This measures that wait with the context mostly full, at {sizeList(sizes)}. Large sizes can take a few minutes.</p>)}
     {leftOut.length > 0 && <p className="text-xs leading-relaxed text-fg-muted">Left out, {tierAt(leftOut[0]) === "unknown" ? "memory capacity unknown" : "not enough GPU memory"}: {sizeList(leftOut)}.</p>}
   </section>;
 }

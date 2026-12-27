@@ -93,7 +93,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
       {quick.failed?.model === model.id && <p role="alert" className="py-1 text-[12px] text-danger">Measurement failed: {quick.failed.message}</p>}
       <div className={fact}><dt className="text-fg-muted">Publisher</dt><dd className="text-[12px]">{model.spec.publisher}</dd></div>
     </dl>
-    {installed && <ToolCheckSection model={model.id} />}
+    {installed && <ToolCheckSection model={model.id} ollamaVersion={ollamaVersion} />}
     {installed && <PromptWaitSection model={hintModel} hardware={hardware} ollamaVersion={ollamaVersion} />}
     <QuantTable model={model} context={fitCtx} hardware={hardware} onSelect={onSelectTag} />
     <details className="group border-t border-hair pt-3">

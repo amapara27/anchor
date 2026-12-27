@@ -65,6 +65,7 @@ Open **Explore** to browse a curated catalog (filter by name, publisher or use c
 - **Larger-context copy.** One click makes a copy of an installed Ollama model that loads with the context you picked, for apps that don't set one. It shares the original's weights, so it takes almost no extra disk space.
 - **Tool-call check.** Asks an installed Ollama model 50 fixed questions and counts the calls that were right, right but the wrong type, or wrong. Every miss shows what was expected and what the model sent. The questions come from the public [BFCL](https://github.com/ShishirPatil/gorilla) set.
 - **Long prompts.** Measures how long an installed Ollama model takes to start answering when a 4K, 16K or 32K context is mostly full, first with new text and then as the chat continues. Sizes that would not fit in memory are left out.
+- **Model table.** Shows each installed model's saved tool-call result and 16K wait next to its size, fit and speed, sorts by either, and says when a result is out of date.
 - **Use from other apps.** Copyable `ollama run`, OpenAI-compatible base URL and a `curl` snippet for any installed model.
 
 How the checks and copies work, and their limits: [Checking and comparing models](docs/model-tools.md).

@@ -8,7 +8,7 @@ import { hardwareHint } from "../lib/hint";
 import { DEFAULT_CONTEXT } from "../lib/fit";
 import { FIT_CONTEXTS, setFitContext, useFitContext } from "../lib/useFitContext";
 import { refreshMeasurements, useMeasurements } from "../lib/useMeasurements";
-import { refreshSavedChecks, useSavedChecks } from "../lib/useSavedChecks";
+import { OUTDATED, refreshSavedChecks, useSavedChecks } from "../lib/useSavedChecks";
 import { onDisk, useStorageScan } from "../lib/useStorageScan";
 import { useServerStatus } from "../lib/useServerStatus";
 import { ModelDetailAside } from "./ModelDetailAside";
@@ -87,10 +87,10 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
     contextTokens: m.spec.context_tokens || DEFAULT_CONTEXT, arch: m.arch, sizeBytes: m.size_bytes,
     measuredTps: measurements[m.id]?.decode_tps_median }, profile, fitCtx);
   // Measured on a different Ollama than the one running now: still shown, but flagged.
-  const staleFor = (m: LibraryModel) => {
-    const v = measurements[m.id]?.ollama_version;
-    return v && server?.version && v !== server.version ? v : null;
-  };
+  const staleVersion = (v: string | null | undefined) => v && server?.version && v !== server.version ? v : null;
+  const staleFor = (m: LibraryModel) => staleVersion(measurements[m.id]?.ollama_version);
+  const staleNote = (v: string) => `Measured on Ollama ${v}; now ${server?.version}`;
+  const staleMark = <span className="text-[11px] text-warn">stale</span>;
   const rightFor = (m: LibraryModel) => checks[m.id]?.tool_check?.answers.filter(a => a.outcome === "right").length;
   const waitFor = (m: LibraryModel) => checks[m.id]?.prompt_wait?.sizes.find(s => s.num_ctx === 16384)?.first_ms;
   // Higher sorts first; a model without a value goes last.
@@ -138,13 +138,15 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
             {sortHeading("decode", "decode", "Sort by decode speed, fastest first")}
             {sortHeading("tools", "tools", "Sort by tool calls, most right first", "model-check")}
             {sortHeading("wait", "wait @ 16K", "Sort by wait at 16K, shortest first", "model-check whitespace-nowrap")}<span aria-hidden /></div>
-          {rows.map(m => {const hint=hintFor(m); const stale=staleFor(m); const check=checks[m.id]?.tool_check; const wait=checks[m.id]?.prompt_wait; const waitMs=waitFor(m); const cell=(name: string) => `model-${name}-${m.id}`; return <button key={m.id} aria-label={"Inspect " + m.name} aria-describedby={["size","fit","speed","tools","wait"].map(cell).join(" ")} aria-pressed={active?.id === m.id} onClick={() => select(m.id)} className="model-columns model-row">
+          {rows.map(m => {const hint=hintFor(m); const stale=staleFor(m); const check=checks[m.id]?.tool_check; const wait=checks[m.id]?.prompt_wait; const waitMs=waitFor(m); const oldCheck=staleVersion(check?.ollama_version); const oldWait=staleVersion(wait?.ollama_version);
+            const unchecked=(outdated: boolean | undefined) => outdated ? OUTDATED : "Not checked yet";
+            const cell=(name: string) => `model-${name}-${m.id}`; return <button key={m.id} aria-label={"Inspect " + m.name} aria-describedby={["size","fit","speed","tools","wait"].map(cell).join(" ")} aria-pressed={active?.id === m.id} onClick={() => select(m.id)} className="model-columns model-row">
             <span className="flex min-w-0 items-baseline gap-2.5"><span className="truncate text-[13px] font-medium">{m.name}</span>{m.id !== m.name && <span className="data truncate text-[11px] text-fg-subtle">{m.id}</span>}</span>
             <span id={cell("size")} className="data text-[12px] text-fg-muted">{formatBytes(m.size_bytes)}</span><span className="data text-[12px] text-fg-muted">{m.spec.quant}</span>
             <span id={cell("fit")} className={"flex items-center gap-1.5 text-[12px] " + hint.tone}><span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden />{hint.label}</span>
-            <span id={cell("speed")} className="flex items-baseline gap-1.5 whitespace-nowrap text-fg-muted" title={hint.tps ? (hint.tps.source === "measured" ? stale ? `Measured on Ollama ${stale}; now ${server?.version}` : "Measured on this Mac" : "Estimated") : "Speed unknown"}><span className="data text-[12px] text-fg">{hint.tps ? hint.tpsLabel : "—"}</span><span className={"text-[11px] " + (stale ? "text-warn" : "text-fg-subtle")}>{hint.tps ? hint.tps.source === "measured" ? stale ? "stale" : "measured" : "est." : ""}</span></span>
-            <span id={cell("tools")} className="model-check data whitespace-nowrap text-[12px]" title={check ? `${rightFor(m)} of ${check.answers.length} right` : "Not checked yet"}>{check ? `${rightFor(m)}/${check.answers.length}` : "—"}</span>
-            <span id={cell("wait")} className="model-check data whitespace-nowrap text-[12px]" title={wait ? waitTitle(wait) : "Not checked yet"}>{waitMs != null ? seconds(waitMs) : "—"}</span>
+            <span id={cell("speed")} className="flex items-baseline gap-1.5 whitespace-nowrap text-fg-muted" title={hint.tps ? (hint.tps.source === "measured" ? stale ? staleNote(stale) : "Measured on this Mac" : "Estimated") : "Speed unknown"}><span className="data text-[12px] text-fg">{hint.tps ? hint.tpsLabel : "—"}</span><span className={"text-[11px] " + (stale ? "text-warn" : "text-fg-subtle")}>{hint.tps ? hint.tps.source === "measured" ? stale ? "stale" : "measured" : "est." : ""}</span></span>
+            <span id={cell("tools")} className="model-check items-baseline gap-1.5 whitespace-nowrap" title={check ? oldCheck ? staleNote(oldCheck) : `${rightFor(m)} of ${check.answers.length} right` : unchecked(checks[m.id]?.tool_check_outdated)}><span className="data text-[12px]">{check ? `${rightFor(m)}/${check.answers.length}` : "—"}</span>{oldCheck && staleMark}</span>
+            <span id={cell("wait")} className="model-check items-baseline gap-1.5 whitespace-nowrap" title={wait ? [waitTitle(wait), oldWait && staleNote(oldWait)].filter(Boolean).join("\n") : unchecked(checks[m.id]?.prompt_wait_outdated)}><span className="data text-[12px]">{waitMs != null ? seconds(waitMs) : "—"}</span>{waitMs != null && oldWait && staleMark}</span>
             <ChevronRightIcon className="size-3.5 text-fg-subtle" />
           </button>})}
           {rows.length === 0 && <p className="border-t border-hair px-4 py-8 text-sm text-fg-muted">No models match these filters.</p>}
