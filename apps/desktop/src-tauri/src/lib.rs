@@ -1157,6 +1157,7 @@ fn shut_down(app: &AppHandle) {
     // Ended first, so a run in progress can't load its model again.
     state.bench_cancel.store(true, Ordering::Relaxed);
     state.comparison_cancel.store(true, Ordering::Relaxed);
+    state.tool_check_cancel.store(true, Ordering::Relaxed);
     state.prompt_wait_cancel.store(true, Ordering::Relaxed);
     for chat in state.chats.lock().unwrap().values() {
         chat.store(true, Ordering::Relaxed);
