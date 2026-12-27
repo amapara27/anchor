@@ -107,6 +107,11 @@ fn now_secs() -> u64 {
         .unwrap_or_default()
 }
 
+/// Installed memory in bytes.
+pub fn total_memory_bytes() -> Option<u64> {
+    run("sysctl", &["-n", "hw.memsize"])?.trim().parse().ok()
+}
+
 /// Free physical memory, from `vm_stat`'s "Pages free" × the reported page size.
 fn free_memory_bytes() -> Option<u64> {
     parse_free_memory_bytes(&run("vm_stat", &[])?)

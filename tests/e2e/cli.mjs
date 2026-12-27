@@ -521,6 +521,18 @@ try {
         }
         if (scheme === 'http') assert(seen.length, 'the request itself must be observed for ' + value);
     }
+    checkpoint('started-server-limits-its-prompt-cache');
+    for (const [own, expected] of [[undefined, String(Math.min(8192, Math.max(512, totalmem() / 16 / 1024 ** 2)))], ['4096', '4096']]) {
+        const seen = path.join(scratch, 'cache-ram.txt'), pidFile = path.join(scratch, 'fake-ollama.pid'), fake = path.join(scratch, 'fake-ollama');
+        await writeFile(fake, `#!/bin/sh\nprintf %s "$LLAMA_ARG_CACHE_RAM" > "${seen}"\nexec "${process.execPath}" "${path.join(root, 'tests/e2e/fake-ollama.mjs')}" "$@"\n`, { mode: 0o755 });
+        const probe = createServer().listen(0, '127.0.0.1'); await once(probe, 'listening');
+        const host = 'http://127.0.0.1:' + probe.address().port; probe.close(); await once(probe, 'close');
+        const extraEnv = { OLLAMA_HOST: host, ANCHOR_E2E_OLLAMA_BIN: fake, ANCHOR_E2E_FAKE_OLLAMA_PID: pidFile, LLAMA_ARG_CACHE_RAM: own };
+        try {
+            await run(['chat', '-m', 'managed:1b', 'stream 1', '--json'], { extraEnv });
+            assert.equal(await readFile(seen, 'utf8'), expected, own ? "the user's own limit wins" : 'past prompts are held to a sixteenth of memory');
+        } finally { try { process.kill(Number(await readFile(pidFile, 'utf8'))); } catch {} }
+    }
     checkpoint('storage-confirmation-and-reclamation');
     await mkdir(path.join(store, 'blobs'), { recursive: true });
     await mkdir(path.join(store, 'manifests'), { recursive: true });

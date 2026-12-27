@@ -30,6 +30,15 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(15);
 /// How long a server gets to unload its models before it is killed.
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
 
+/// llama-server's limit on past prompts kept in memory on top of the model, in MiB.
+const PROMPT_CACHE_VAR: &str = "LLAMA_ARG_CACHE_RAM";
+
+/// A sixteenth of memory: 1 GiB on a 16 GB Mac, up to llama-server's own 8 GiB,
+/// which it would otherwise use on any Mac.
+fn prompt_cache_mib() -> u64 {
+    anchor_system::telemetry::total_memory_bytes().map_or(1024, |bytes| (bytes / 16 / (1024 * 1024)).clamp(512, 8192))
+}
+
 /// Result of trying to make sure a server is running.
 #[derive(Debug)]
 pub enum EnsureOutcome {
@@ -116,6 +125,7 @@ pub async fn ensure_running(host: &str, pid_dir: Option<&Path>) -> EnsureOutcome
     let child = match Command::new(&binary)
         .arg("serve")
         .env("OLLAMA_NO_CLOUD", "1")
+        .env(PROMPT_CACHE_VAR, std::env::var_os(PROMPT_CACHE_VAR).unwrap_or_else(|| prompt_cache_mib().to_string().into()))
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()

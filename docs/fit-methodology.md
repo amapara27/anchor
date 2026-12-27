@@ -183,7 +183,7 @@ Byte-exact references from these runs, plus rules taken from llama.cpp source, l
 - **Vision projectors.** llama.cpp keeps extra GPU memory free for models that read images, and Anchor leaves no room for it. A vision model close to the limit can read as fitting while part of it runs on the CPU.
 - **Vision/audio encoder compute** (101–665 MiB measured). llama-server reserves it at load as an allocator peak, with no closed form, and it grows with larger images. Not predicted.
 - **Draft model compute** (~140 MiB). No derived formula; not predicted.
-- **Prompt cache.** llama-server keeps past prompts in host RAM (up to 8 GiB by default), growing from zero during use. On a 16 GB Mac a long session can eat into the OS reserve.
+- **Prompt cache.** Ollama keeps past prompts in memory, growing from zero during use, and the estimate doesn't count them. When Anchor starts the server it holds llama-server to a sixteenth of memory (1 GiB on a 16 GB Mac); set `LLAMA_ARG_CACHE_RAM` (MiB) before launching Anchor to change that. A server started elsewhere uses llama-server's own 8 GiB limit. Ollama's MLX engine has no known setting: with `qwen3.5:4b` (4 GB) it grew to 11.7 GiB on a 16 GB M4, close to the GPU limit, and then stopped growing.
 - **Batch step-down.** Under memory pressure, windowed caches come in up to 192 MiB below the prediction (see above).
 - **Unverified architectures.** `glm4moelite` (rewritten to MLA by Ollama, confirmed from source only) and `mllama` (no translation in Ollama 0.40). `nemotron_h`, `rwkv` and Kimi linear attention use state formulas Anchor doesn't model.
 - **Non-default settings.** `OLLAMA_KV_CACHE_TYPE=q8_0`/`q4_0` and parallel slots change the KV cache; Anchor models Ollama's defaults.
