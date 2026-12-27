@@ -32,7 +32,6 @@ const COMMANDS: &[(&str, &str)] = &[
     ("runtime", "Choose Ollama or MLX"),
     ("models", "Manage installed models"),
     ("library", "Find and download models"),
-    ("validate", "Validate Ollama measurements"),
     ("leaderboard", "All measured models, grouped for comparison"),
     ("sessions", "Saved runs, including stopped / failed"),
     ("history", "Continue a saved conversation"),
@@ -332,7 +331,7 @@ impl App {
                 .into(),
             )?,
             "quit" => return Ok(self.quit()),
-            "bench" | "chat" | "validate" | "compare" | "fit"
+            "bench" | "chat" | "compare" | "fit"
                 if self.model.is_none() && (name == "bench" || self.runtime == "ollama") =>
             {
                 self.pick_model(name)?;

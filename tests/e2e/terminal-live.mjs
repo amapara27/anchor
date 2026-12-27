@@ -72,10 +72,6 @@ export async function terminalLive({ root, binary, scratch, env, commands, child
     assert.equal(evidence.session.formula_version, 3);
     assert.equal(evidence.session.config.protocol.startsWith('mlx_'), runtime === 'mlx');
     assert.deepEqual(await run(['bench', 'replay', file]), evidence.derived);
-    if (runtime === 'ollama') {
-        await slash('validate'); await ui.waitScreen('Validate measurements');
-        ui.send('\t\r'); await ui.waitScreen('Completed Validate measurements');
-    }
     await slash('bench'); await ui.waitScreen('Run benchmark');
     ui.send('\t\t\t\r'); await ui.waitScreen('Ctrl-C stop');
     ui.send('\x03'); await ui.waitScreen('Stopped;');

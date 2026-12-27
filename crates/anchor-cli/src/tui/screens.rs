@@ -44,7 +44,6 @@ impl Field {
 #[derive(Clone)]
 enum Submit {
     Bench,
-    Validate,
     Chat,
     Compare,
     Fit,
@@ -547,14 +546,6 @@ impl App {
                         Field::choice("Repeats", "fast", vec!["fast".into(), "thorough".into()]),
                     ],
                     Submit::Bench,
-                );
-            }
-            "validate" => {
-                self.ollama_only()?;
-                self.form(
-                    "Validate measurements",
-                    vec![Field::choice("Model", self.active()?, self.model_choices())],
-                    Submit::Validate,
                 );
             }
             "chat" => {
@@ -1537,7 +1528,6 @@ impl App {
                     }
                     argv
                 }
-                Submit::Validate => args(&["bench", "validate", &v[0]]),
                 Submit::Chat => {
                     self.ollama_only()?;
                     if v[1].trim().is_empty() {
