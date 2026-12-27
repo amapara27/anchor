@@ -819,6 +819,7 @@ async fn prompt_wait_times_new_and_continued_text_and_drops_sizes_it_cannot_trus
     let db = std::env::temp_dir().join(format!("anchor-wait-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
     let registry = Registry::open_with_host(db.clone(), server.host.clone()).unwrap();
     let cancel = AtomicBool::new(false);
+    assert!(registry.saved_prompt_wait("fixture:latest").await.unwrap().is_none());
     let mut started = Vec::new();
     let wait = registry.measure_prompt_wait("fixture:latest", &[4096, 8192, 16384, 32768], &cancel, |size| started.push(size)).await.unwrap().unwrap();
     assert_eq!(started, [4096, 8192, 16384, 32768]);
@@ -855,6 +856,11 @@ async fn prompt_wait_times_new_and_continued_text_and_drops_sizes_it_cannot_trus
     // With nothing to keep, the reason is the result.
     let error = registry.measure_prompt_wait("fixture:latest", &[16384], &cancel, |_| {}).await.unwrap_err();
     assert!(error.to_string().starts_with("16K: Ollama reused 500 tokens"), "{error}");
+    // That run leaves the earlier result alone, and an updated model reads as not measured.
+    let saved = registry.saved_prompt_wait("fixture:latest").await.unwrap().unwrap();
+    assert_eq!((saved.finished_ms, saved.sizes.len(), &saved.failed), (wait.finished_ms, 2, &wait.failed));
+    *server.digest.lock().unwrap() = "build-2";
+    assert!(registry.saved_prompt_wait("fixture:latest").await.unwrap().is_none());
 
     // Stop ends a slow answer at once, keeps nothing and frees the model.
     let slow = ToolServer::serve(true, |_| { std::thread::sleep(Duration::from_millis(1500)); json!({"message":{"content":"Late"},"done":true,"prompt_eval_count":3000}) });
@@ -867,6 +873,7 @@ async fn prompt_wait_times_new_and_continued_text_and_drops_sizes_it_cannot_trus
     assert!(clock.elapsed() < Duration::from_secs(5));
     let seen = slow.requests.lock().unwrap().clone();
     assert_eq!(seen.last(), Some(&json!("unload")));
+    assert!(stopping.saved_prompt_wait("fixture:latest").await.unwrap().is_none());
     assert!(!seen.contains(&json!("load 16384")), "no further size starts");
     for path in [db.clone(), db.with_extension("stop.db")] { let _ = std::fs::remove_file(path); }
 }

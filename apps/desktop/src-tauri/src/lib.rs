@@ -381,6 +381,12 @@ fn stop_prompt_wait(app: AppHandle) {
     app.state::<ServerState>().prompt_wait_cancel.store(true, Ordering::Relaxed);
 }
 
+/// The saved waits for the build of `model` installed now, if there are any.
+#[tauri::command]
+async fn saved_prompt_wait(app: AppHandle, model: String) -> Result<Option<PromptWait>, String> {
+    registry(&app)?.saved_prompt_wait(&model).await.map_err(|e| e.to_string())
+}
+
 /// Streams one assistant turn for a conversation.
 ///
 /// The DB is the source of truth: the user message is persisted first, the full
@@ -1077,6 +1083,7 @@ pub fn run() {
             create_context_copy,
             measure_prompt_wait,
             stop_prompt_wait,
+            saved_prompt_wait,
             run_chat,
             stop_chat,
             rewind_to_prompt,

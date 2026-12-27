@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { PromptWait } from "../types";
 import { recordUse } from "./lastUsed";
@@ -9,7 +9,7 @@ interface State {
   /** Context size being measured; null until the first one starts. */
   size: number | null;
   failed: { model: string; message: string } | null;
-  /** Latest result per model. */
+  /** Saved result per model; null once we know there is none for this build. */
   saved: Record<string, PromptWait | null>;
 }
 
@@ -25,6 +25,12 @@ function set(next: Partial<State>) {
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => { listeners.delete(listener); };
+}
+
+async function load(model: string) {
+  // On an error Ollama is unreachable, so the installed build is unknown: show nothing.
+  const saved = await invoke<PromptWait | null>("saved_prompt_wait", { model }).catch(() => null);
+  set({ saved: { ...state.saved, [model]: saved } });
 }
 
 export async function startPromptWait(model: string, sizes: number[]) {
@@ -47,6 +53,8 @@ export function stopPromptWait() {
   invoke("stop_prompt_wait").catch(() => {});
 }
 
-export function usePromptWait() {
+export function usePromptWait(model?: string) {
+  // Reread each time a model opens: it may have been updated since.
+  useEffect(() => { if (model) void load(model); }, [model]);
   return useSyncExternalStore(subscribe, () => state);
 }

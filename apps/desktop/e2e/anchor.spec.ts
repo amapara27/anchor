@@ -118,6 +118,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             Object.assign(answers[45],{outcome:'wrong',prompt:'Who won the FIFA World Cup 2010?',reason:'Called stock_ticker, but no tool fits this request',calls:[{name:'stock_ticker',arguments:{company_name:'FIFA',ticker_symbol:'FIFA',exchange:'NYSE'}}]});
             state.toolChecks={...state.toolChecks,[args.model]:{model:args.model,digest:'build',question_set:'test',ollama_version:state.version,finished_ms:Date.now(),answers}};return;
           }
+          case 'saved_prompt_wait': return structuredClone(state.promptWaits?.[args.model] ?? null);
           case 'stop_prompt_wait':state.waitStop=true;return;
           case 'measure_prompt_wait': {
             state.waitStop=false;
@@ -125,8 +126,9 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             // The second model rereads the chat, fails its larger size and was measured on an older Ollama.
             const rough=args.model===catalog[1].id;
             const sizes=args.sizes.map((n:number)=>({num_ctx:n,prompt_tokens:Math.round(n*0.8),first_ms:n*1.1,next_ms:rough?n*1.1:420,next_reused_tokens:rough?4:Math.round(n*0.79)}));
-            return {model:args.model,digest:'build',ollama_version:rough?'0.11':state.version,finished_ms:Date.now(),
+            const wait={model:args.model,digest:'build',ollama_version:rough?'0.11':state.version,finished_ms:Date.now(),
               sizes:rough?sizes.slice(0,1):sizes,failed:rough?["16K: Ollama reused 500 tokens from an earlier prompt, so this isn't a first time. Measure again."]:[]};
+            state.promptWaits={...state.promptWaits,[args.model]:wait};return wait;
           }
           case 'bench_runs_for_model': return state.runs.filter((r:any)=>current(r)&&(!args.model||r.model_name===args.model));
           case 'bench_history': return state.runs;
@@ -1215,5 +1217,13 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(section).toContainText('Ollama is now 0.12, so measure again.');
     expect(await section.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await section.screenshot({path:test.info().outputPath('prompt-wait-failed-'+width+'-'+theme+'.png')});
+
+    // Each model shows its own saved result, and one that was updated reads as not measured.
+    await inspect(0);
+    await expect(section.getByRole('row',{name:'16K 13,107 18.0 s 0.4 s'})).toBeVisible();
+    await page.evaluate(()=>{(window as any).__e2e.promptWaits={};});
+    await inspect(1);
+    await expect(section.getByRole('button',{name:'Measure wait',exact:true})).toBeEnabled();
+    await expect(section.getByRole('table')).toHaveCount(0);
   });
 }

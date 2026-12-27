@@ -12,7 +12,7 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 export function PromptWaitSection({ model, hardware, ollamaVersion }: {
   model: HintModel; hardware: HardwareProfile | null; ollamaVersion: string | null;
 }) {
-  const { running, size, failed, saved } = usePromptWait();
+  const { running, size, failed, saved } = usePromptWait(model.id);
   const mine = running === model.id;
   const result = saved[model.id];
   const possible = SIZES.filter(s => s <= model.contextTokens);
@@ -29,7 +29,7 @@ export function PromptWaitSection({ model, hardware, ollamaVersion }: {
     </div>
     {failed?.model === model.id && <p role="alert" className="text-[12px] text-danger">{failed.message}</p>}
     {result ? <Result result={result} current={ollamaVersion} /> :
-      !mine && sizes.length > 0 && <p className="text-xs leading-relaxed text-fg-muted">Coding agents send long prompts, and a model reads all of it before it answers. This measures that wait with the context mostly full, at {sizeList(sizes)}. Large sizes can take a few minutes.</p>}
+      result === null && !mine && sizes.length > 0 && <p className="text-xs leading-relaxed text-fg-muted">Coding agents send long prompts, and a model reads all of it before it answers. This measures that wait with the context mostly full, at {sizeList(sizes)}. Large sizes can take a few minutes.</p>}
     {leftOut.length > 0 && <p className="text-xs leading-relaxed text-fg-muted">Left out, {tierAt(leftOut[0]) === "unknown" ? "memory capacity unknown" : "not enough GPU memory"}: {sizeList(leftOut)}.</p>}
   </section>;
 }

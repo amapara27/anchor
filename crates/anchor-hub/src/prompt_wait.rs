@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde::{Deserialize, Serialize};
 
-use crate::{bench::FILLER, ollama, ChatMessage, ChatRequest, Error, GenerateRequest, Registry, Result};
+use crate::{bench::FILLER, db, ollama, ChatMessage, ChatRequest, Error, GenerateRequest, Registry, Result};
 
 /// The numbered filler runs to about 5 characters a token, so 4 for every token
 /// of context fills about 80% of it, leaving room for the template and next turn.
@@ -62,8 +62,8 @@ fn long_prompt(num_ctx: u32) -> Result<String> {
 }
 
 impl Registry {
-    /// Measures each context size in turn. A size that fails doesn't stop the
-    /// others. `None` when stopped: a partial run is never kept.
+    /// Measures each context size in turn and saves the result. A size that fails
+    /// doesn't stop the others. `None` when stopped: a partial run is never kept.
     pub async fn measure_prompt_wait<F>(&self, model: &str, sizes: &[u32], cancel: &AtomicBool, mut on_size: F) -> Result<Option<PromptWait>>
     where F: FnMut(u32) + Send {
         let digest = ollama::digest_of(&self.host, model).await?.ok_or_else(|| Error::Work(format!("{model} isn't installed")))?;
@@ -88,14 +88,22 @@ impl Registry {
         if ollama::digest_of(&self.host, model).await?.as_ref() != Some(&digest) {
             return Err(Error::Work(format!("{model} changed during the measurement. Run it again.")));
         }
-        Ok(Some(PromptWait {
+        let wait = PromptWait {
             model: model.into(),
             digest,
             ollama_version: ollama::version(&self.host).await.ok(),
             finished_ms: crate::chat::now_ms(),
             sizes: done,
             failed,
-        }))
+        };
+        db::save_prompt_wait(&self.connect()?, &wait)?;
+        Ok(Some(wait))
+    }
+
+    /// The saved waits for the build installed now, if it has been measured.
+    pub async fn saved_prompt_wait(&self, model: &str) -> Result<Option<PromptWait>> {
+        let Some(digest) = ollama::digest_of(&self.host, model).await? else { return Ok(None) };
+        db::read_prompt_wait(&self.connect()?, &digest)
     }
 
     async fn wait_at(&self, model: &str, num_ctx: u32, cancel: &AtomicBool) -> Result<PromptWaitSize> {

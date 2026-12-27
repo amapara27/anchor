@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use crate::Result;
 
 /// The schema version this build expects. Bump alongside a new `V*` constant.
-const SCHEMA_VERSION: i64 = 15;
+const SCHEMA_VERSION: i64 = 16;
 
 /// The preset a conversation falls back to when it has none of its own. Seeded
 /// by [`V6`] and never deleted — the Settings panel edits this row, which is why
@@ -473,6 +473,31 @@ pub(crate) fn read_tool_check(conn: &Connection, digest: &str, question_set: &st
     Ok(report.map(|r| serde_json::from_str(&r)).transpose()?)
 }
 
+/// Long-prompt waits, the latest per exact build. A new table only, like [`V15`].
+const V16: &str = "
+    CREATE TABLE IF NOT EXISTS prompt_waits (
+        digest      TEXT PRIMARY KEY,
+        finished_ms INTEGER NOT NULL,
+        report_json TEXT NOT NULL
+    );
+";
+
+pub(crate) fn save_prompt_wait(conn: &Connection, wait: &crate::PromptWait) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO prompt_waits (digest, finished_ms, report_json) VALUES (?1, ?2, ?3)",
+        rusqlite::params![wait.digest, wait.finished_ms, serde_json::to_string(wait)?],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn read_prompt_wait(conn: &Connection, digest: &str) -> Result<Option<crate::PromptWait>> {
+    use rusqlite::OptionalExtension;
+    let report: Option<String> = conn
+        .query_row("SELECT report_json FROM prompt_waits WHERE digest = ?1", [digest], |r| r.get(0))
+        .optional()?;
+    Ok(report.map(|r| serde_json::from_str(&r)).transpose()?)
+}
+
 /// Brings the database up to [`SCHEMA_VERSION`]. Idempotent.
 ///
 /// Uses SQLite's built-in `user_version` pragma rather than a migrations table:
@@ -538,6 +563,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 15 {
         tx.execute_batch(V15)?;
+    }
+    if version < 16 {
+        tx.execute_batch(V16)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
