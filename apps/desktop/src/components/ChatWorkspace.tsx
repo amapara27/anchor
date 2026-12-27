@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { DEFAULT_PRESET_ID, type Conversation, type GenerationStats, type Preset } from "../types";
 import { useChat } from "../lib/useChat";
 import { useModels } from "../lib/useModels";
-import { usePresets } from "../lib/usePresets";
+import { TRIAL_PRESET, usePresets } from "../lib/usePresets";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
 import { useResidency } from "../lib/useResidency";
 import { formatContext } from "../lib/format";
@@ -263,7 +263,7 @@ function ThreadHeader({
       <Select
         value={presetId}
         onChange={onPresetChange}
-        options={presets.map((p) => ({ value: p.id, label: p.name }))}
+        options={presets.filter((p) => p.id === presetId || !p.id.startsWith(TRIAL_PRESET)).map((p) => ({ value: p.id, label: p.name }))}
         disabled={pickerDisabled}
         variant="pill"
         ariaLabel="Inference preset"

@@ -119,13 +119,6 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'cancel_mlx_download':state.mlxDownloadStop=true;return;
           case 'choose_mlx_model': return {name:'Imported Llama checkpoint',path:'/local/imported-llama'};
           case 'mlx_suite_report': return state.mlxReports.find((r:any)=>r.session_id===args.id);
-          case 'mlx_leaderboard': {
-            const groups: Record<string, any[]> = {};
-            for(const row of state.mlxRows.filter((r:any)=>!args.promptId||r.prompt_id===args.promptId)){
-              (groups[row.comparison_group??'default']??=[]).push(row);
-            }
-            return Object.values(groups).map(rows=>rows.sort((a,b)=>(b.decode_tps_median??-Infinity)-(a.decode_tps_median??-Infinity)));
-          }
           case 'mlx_suite_runs': return state.mlxRows.filter((r:any)=>(!args.modelPath||r.model_path===args.modelPath)&&(!args.promptId||r.prompt_id===args.promptId));
           case 'run_mlx_suite': {
             state.benchStop=false;emit(args.onEvent,{kind:'status',message:'Preparing MLX with uv…'});
@@ -206,6 +199,10 @@ test('models → inspect → context → try → navigation preserves conversati
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('A draft worth keeping');
   expect(await page.evaluate(()=> (window as any).__e2e.conversations.length)).toBe(1);
   expect(await page.evaluate(()=> (window as any).__e2e.presets.find((p:any)=>p.id==='trial-context-32768').num_ctx)).toBe(32768);
+  // This chat shows the context it was opened at; nothing else lists it as a preset.
+  await expect(page.getByRole('combobox',{name:'Inference preset'})).toContainText('32K context');
+  await nav(page,'Settings').click();await page.getByRole('button',{name:'Inference presets',exact:true}).click();await page.getByRole('combobox',{name:'Editing'}).click();
+  await expect(page.getByRole('option')).toHaveText(['Default']);
 });
 
 for(const width of [800,1440]) test(`streaming chat respects reading position and contains scrolling at ${width}`,async({page})=>{
@@ -284,12 +281,12 @@ test('model → benchmark handoff, cancellation, completion and stored results',
   expect(await page.evaluate(()=> (window as any).__e2e.runs.length)).toBe(1);
   await expect(page.getByText('Ollama · post-first-token decode',{exact:true})).toBeVisible();
   await expect(page.getByText('vs the fastest here',{exact:true})).toHaveCount(0);
-  await page.getByRole('tab',{name:'Leaderboard',exact:true}).click();
-  await expect(page.getByText('Sorted by reported decode rate.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('tab',{name:'Leaderboard',exact:true})).toHaveCount(0);
+  await page.getByText('Run history',{exact:false}).first().click();
   await page.evaluate(()=>{
     new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes){if(node instanceof HTMLElement && node.textContent?.includes('Post-first-token decode'))(window as any).__cardText=node.textContent;}}).observe(document.body,{childList:true});
   });
-  await page.getByRole('button',{name:/Share .* result/}).click();
+  await page.getByRole('button',{name:'Share',exact:true}).click();
   const preview=page.getByRole('dialog',{name:'Share benchmark card'});
   await expect(preview).toContainText('Timing scope is runtime-specific.');
   await expect(preview.getByRole('img')).toBeVisible();
@@ -309,14 +306,12 @@ test('model → benchmark handoff, cancellation, completion and stored results',
 test('unavailable decode retains TTFT and cannot share a fabricated zero',async({page})=>{
   await boot(page,{noDecode:true});await nav(page,'Benchmark').click();
   await page.getByRole('button',{name:'Run suite',exact:true}).click();
-  const row=page.getByRole('button').filter({hasText:'balanced'}).filter({hasText:'896'});
+  const row=page.getByRole('row').filter({hasText:'balanced'}).filter({hasText:'896'});
   await expect(row).toContainText('N/A');
   await page.getByText('Unavailable measurements',{exact:false}).click();
   await expect(page.getByText('N/A is never treated as zero.',{exact:false})).toBeVisible();
   await expect(page.getByText(/\b64\b.*\btokens?\b/).first(),'the minimum answer length is stated').toBeVisible();
   await expect(page.getByRole('region',{name:'Benchmark status'})).toContainText('TTFT 100 ms');
-  await row.click();
-  await expect(page.getByRole('button',{name:/Share .* result/})).toBeDisabled();
   await page.getByText('Run history',{exact:false}).first().click();
   await expect(page.getByRole('button',{name:'Share',exact:true})).toBeDisabled();
   await expect(page.getByRole('dialog',{name:'Share benchmark card'})).toHaveCount(0);
@@ -402,13 +397,6 @@ for (const [width,height,theme] of [[1440,900,'dark'],[1000,700,'light'],[800,60
     await expect(checkbox).toBeChecked();
     await capture('storage');
     await nav(page,'Benchmark').click();await expect(page.getByRole('region',{name:'Benchmark status'})).toHaveCount(0);await capture('benchmarks');
-    await page.getByRole('tab',{name:'Leaderboard',exact:true}).click();
-    const scenario=page.getByRole('combobox',{name:'Leaderboard scenario'});
-    await expect(scenario.locator('option')).toHaveCount(9);
-    await scenario.selectOption('reasoning');
-    await expect(page.getByLabel('Scenario token counts')).toHaveText('1536 in / 2560 out · 8K context');
-    await expect.poll(()=>page.evaluate(()=> (window as any).__e2e.calls.filter((c:any)=>c.cmd==='bench_runs_for_model'&&c.args.model===null).at(-1)?.args.promptId)).toBe('reasoning');
-    await capture('leaderboard');
     await nav(page,'Compare').click();
     await expect(page.getByRole('tab',{name:'Compare',exact:true})).toHaveAttribute('aria-selected','true');
     await capture('compare');
@@ -473,7 +461,7 @@ test('comparison shows observed TTFT and benchmark distinguishes chunk rate from
   await expect(page.getByLabel('Received response chunks per second')).toBeVisible();
   await expect(page.getByRole('button',{name:'Run suite',exact:true})).toBeVisible();
   await expect(page.getByRole('region',{name:'Benchmark status'})).toContainText('21.0 tok/s');
-  const balanced=page.getByRole('button').filter({hasText:'balanced'}).filter({hasText:'1000'});
+  const balanced=page.getByRole('row').filter({hasText:'balanced'}).filter({hasText:'1000'});
   await expect(balanced).toContainText('21.0');
   await expect(page.getByRole('link',{name:'Benchmark methodology'})).toHaveAttribute('href','https://github.com/amapara27/anchor/blob/main/docs/benchmark-methodology.md');
   await expect(page.getByText('In target',{exact:true})).toBeVisible();
@@ -564,13 +552,13 @@ test('MLX uses the shared suite and named model picker with runtime-scoped histo
   await expect(page.getByRole('combobox',{name:'Benchmark runtime'})).toBeDisabled();
   await nav(page,'Explore').click();await nav(page,'Benchmark').click();
   await expect(page.getByRole('button',{name:'Run suite',exact:true})).toBeVisible();
-  const classify=page.getByRole('button').filter({hasText:'classify'}).filter({hasText:'768'});
+  const classify=page.getByRole('row').filter({hasText:'classify'}).filter({hasText:'768'});
   await expect(classify).toContainText('N/A');
-  const summarize=page.getByRole('button').filter({hasText:'summarize'}).filter({hasText:'1536'});
+  const summarize=page.getByRole('row').filter({hasText:'summarize'}).filter({hasText:'1536'});
   await expect(summarize).toContainText('32.0');
   await page.getByText('Measurement checks',{exact:true}).click();
   await expect(page.getByText('Runtime-reported phase rates; timing boundaries are unverified.',{exact:true})).toBeVisible();
-  await expect(page.getByLabel('Benchmarks view')).not.toContainText(/\bdiagnostic\b/i);
+  await expect(page.getByRole('region',{name:'Suite results'})).not.toContainText(/\bdiagnostic\b/i);
   await page.getByText('Checks and memory windows',{exact:true}).click();
   const windows=page.getByRole('region',{name:'Memory windows'});
   await expect(windows.getByRole('row')).toHaveCount(22);
@@ -587,13 +575,11 @@ test('MLX uses the shared suite and named model picker with runtime-scoped histo
     await expect(classify.getByText('100',{exact:true})).toBeInViewport();
     await page.screenshot({path:test.info().outputPath('mlx-shared-suite-')+width+'-'+theme+'.png'});
   }
-  await page.getByRole('tab',{name:'Leaderboard',exact:true}).click();
-  await expect(page.getByText('Grouped by tokenizer and template',{exact:true})).toBeVisible();
-  await expect(page.getByText('MLX Llama checkpoint',{exact:true}).first()).toBeVisible();
+  await page.getByText('Run history',{exact:false}).first().click();
   await page.evaluate(()=>{
     new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes){if(node instanceof HTMLElement && node.textContent?.includes('Post-first-token decode'))(window as any).__cardText=node.textContent;}}).observe(document.body,{childList:true});
   });
-  await page.getByRole('button',{name:/Share .* result/}).click();
+  await page.getByRole('button',{name:'Share',exact:true}).click();
   const preview=page.getByRole('dialog',{name:'Share benchmark card'});
   await expect(preview.getByRole('img')).toBeVisible();
   const cardText=await page.evaluate(()=>(window as any).__cardText);
@@ -603,9 +589,8 @@ test('MLX uses the shared suite and named model picker with runtime-scoped histo
   await preview.screenshot({path:test.info().outputPath('mlx-benchmark-share.png')});
   await preview.getByRole('button',{name:'Close share preview'}).click();
   await selectModel(page,'Benchmark runtime','Ollama');
-  await expect(page.getByText('No results for this scenario.',{exact:true})).toBeVisible();
+  await expect(page.getByRole('region',{name:'Suite results'}).getByText('32.0',{exact:true})).toHaveCount(0);
   await selectModel(page,'Benchmark runtime','MLX');
-  await page.getByText('Run history',{exact:false}).first().click();
   const evidence=page.getByRole('region',{name:'Execution evidence'});await expect(evidence).toContainText('MLX suite');
   await evidence.getByRole('button',{name:/View checks/}).click();
   await expect(evidence).toContainText('Timing and allocator checks passed');
@@ -614,44 +599,23 @@ test('MLX uses the shared suite and named model picker with runtime-scoped histo
   expect(await page.evaluate(()=>(window as any).__e2e.runs.length)).toBe(0);
 });
 
-test('MLX leaderboard keeps all measured models when an unbenchmarked model is selected',async({page})=>{
-  await boot(page);
-  await page.evaluate(()=> (window as any).__e2e.mlxModels.push({name:'Unbenchmarked checkpoint',path:'/local/unbenchmarked'}));
-  await nav(page,'Benchmark').click();await selectModel(page,'Benchmark runtime','MLX');
-  await page.getByRole('button',{name:'Run suite',exact:true}).click();
-  await expect(page.getByRole('button',{name:'Run suite',exact:true})).toBeEnabled();
-  await page.evaluate(()=>{
-    const s=(window as any).__e2e;
-    s.mlxRows=s.mlxRows.flatMap((r:any)=>[
-      {...r,id:'a:'+r.prompt_id,model_name:'Measured A',model_digest:'a',comparison_group:'one',decode_tps_median:31},
-      {...r,id:'b:'+r.prompt_id,model_name:'Measured A Q8',model_path:'/local/a-q8',model_digest:'b',comparison_group:'one',decode_tps_median:40},
-      {...r,id:'c:'+r.prompt_id,model_name:'Measured B',model_path:'/local/b',model_digest:'c',comparison_group:'two',decode_tps_median:24},
-    ]);
-  });
-  await page.getByRole('tab',{name:'Leaderboard',exact:true}).click();
-  const share=(name:string)=>page.getByRole('button',{name:'Share '+name+' result',exact:true});
-  for(const name of ['Measured A','Measured A Q8','Measured B'])await expect(share(name)).toBeVisible();
-  const groups=page.locator('section').filter({has:page.locator('[aria-label="Reported rate order"]')});
-  await expect(groups).toHaveCount(2);
-  await expect(groups.first().getByRole('button',{name:/Share .* result/})).toHaveCount(2);
-  await expect(groups.first().getByRole('button',{name:/Share .* result/}).first()).toHaveAccessibleName('Share Measured A Q8 result');
-  await selectModel(page,'Benchmark model','Unbenchmarked checkpoint');
-  await expect(page.getByRole('combobox',{name:'Benchmark model'})).toContainText('Unbenchmarked checkpoint');
-  await expect.poll(()=>page.evaluate(()=>(window as any).__e2e.calls.some((c:any)=>c.cmd==='mlx_suite_runs'&&c.args.modelPath==='/local/unbenchmarked'))).toBe(true);
-  for(const name of ['Measured A','Measured A Q8','Measured B'])await expect(share(name)).toBeVisible();
-  await expect(page.getByText('No results for this scenario.',{exact:true})).toHaveCount(0);
-  await page.getByRole('combobox',{name:'Leaderboard scenario'}).selectOption('summarize');
-  await expect.poll(()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='mlx_leaderboard').at(-1)?.args)).toEqual({promptId:'summarize'});
-  await expect(groups).toHaveCount(2);
-  await page.getByRole('tab',{name:'Suite',exact:true}).click();
-  await expect(page.getByRole('button',{name:/Share .* result/})).toHaveCount(0);
-  await page.getByRole('tab',{name:'Leaderboard',exact:true}).click();
-  for(const width of [800,1440]){
-    await page.setViewportSize({width,height:1000});
-    for(const name of ['Measured A','Measured A Q8','Measured B'])await expect(share(name)).toBeVisible();
+test('installed models sort by decode speed and back',async({page})=>{
+  await boot(page,{installed:[{size_bytes:6*1024**3}]});
+  const rows=page.getByLabel('Installed model list').getByRole('button',{name:/^Inspect /});
+  const names=()=>rows.evaluateAll(els=>els.map(el=>el.getAttribute('aria-label')));
+  const speeds=()=>rows.evaluateAll(els=>els.map(el=>parseFloat(el.querySelector('[id^="model-speed"]')!.textContent!.replace('~',''))||-1));
+  const before=await names();expect(before.length).toBeGreaterThan(1);
+  const sort=page.getByRole('button',{name:'Sort by decode speed, fastest first'});
+  await expect(sort).toHaveAttribute('aria-pressed','false');await sort.click();
+  await expect(sort).toHaveAttribute('aria-pressed','true');
+  const sorted=await speeds();expect(sorted).toEqual([...sorted].sort((a,b)=>b-a));
+  expect(await names(),'the smaller, faster model moves up').not.toEqual(before);
+  for(const [width,theme] of [[800,'dark'],[1440,'light']] as const){
+    await page.setViewportSize({width,height:900});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-    await page.screenshot({path:test.info().outputPath('mlx-all-models-'+width+'.png')});
+    await page.screenshot({path:test.info().outputPath('sorted-'+width+'-'+theme+'.png')});
   }
+  await sort.click();expect(await names()).toEqual(before);
 });
 
 test('MLX shared-suite cancellation retains a cancelled execution',async({page})=>{
@@ -678,7 +642,7 @@ test('benchmark setup, progress and partial failure stay clear without reusing o
   await page.getByRole('button',{name:'Thorough',exact:true}).click();
   await expect(page.getByRole('region',{name:'Benchmark setup'})).toContainText('3 repeats each');
   await page.getByRole('button',{name:'Run suite',exact:true}).click();
-  const balanced=page.getByRole('button').filter({hasText:'balanced'}).filter({hasText:'896'});
+  const balanced=page.getByRole('row').filter({hasText:'balanced'}).filter({hasText:'896'});
   await expect(balanced).toContainText('32.0');
   await page.evaluate(()=>{(window as any).__e2e.benchFail=true;});
   await page.getByRole('button',{name:'Run suite',exact:true}).click();
@@ -690,7 +654,7 @@ test('benchmark setup, progress and partial failure stay clear without reusing o
   await expect(page.getByRole('alert')).toContainText('Run could not finish');
   await expect(balanced).toContainText('Failed');
   await expect(page.getByRole('region',{name:'Benchmark status'})).toContainText('1 of 9 workloads completed this run');
-  await expect(page.getByRole('button').filter({hasText:'classify'}).filter({hasText:'768'})).toContainText('N/A');
+  await expect(page.getByRole('row').filter({hasText:'classify'}).filter({hasText:'768'})).toContainText('N/A');
   await expect(page.getByRole('alert').getByText('Generation interrupted by the runtime',{exact:true})).toBeHidden();
   await page.getByText('Error details',{exact:true}).click();
   await expect(page.getByRole('alert').getByText('Generation interrupted by the runtime',{exact:true})).toBeVisible();

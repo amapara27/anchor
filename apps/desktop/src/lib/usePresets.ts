@@ -5,6 +5,9 @@ import { DEFAULT_PRESET_ID, type Preset } from "../types";
 /** How long an edit sits before it's written, so a dragged slider is one write. */
 const SAVE_DEBOUNCE_MS = 400;
 
+/** Presets "Try model" writes to carry its context; they work like any other but stay out of the lists. */
+export const TRIAL_PRESET = "trial-context-";
+
 /** A blank preset — every field null, i.e. "whatever Ollama defaults to". */
 export function emptyPreset(name: string): Preset {
   return {

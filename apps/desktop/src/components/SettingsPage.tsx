@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { DEFAULT_PRESET_ID, type HardwareProfile, type Preset } from "../types";
 import { useModels } from "../lib/useModels";
-import { usePresets } from "../lib/usePresets";
+import { TRIAL_PRESET, usePresets } from "../lib/usePresets";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
 import { useServerStatus } from "../lib/useServerStatus";
 import { useTheme, type ThemePref } from "../lib/useTheme";
@@ -218,7 +218,8 @@ const UNSET = { value: "", label: "Model default" };
  */
 function InferencePanel() {
   const { models } = useModels();
-  const { presets, loading, save, saveNow, create, remove } = usePresets();
+  const { presets: all, loading, save, saveNow, create, remove } = usePresets();
+  const presets = all.filter((p) => !p.id.startsWith(TRIAL_PRESET));
   const [editingId, setEditingIdState] = useState(() => lastEditingId);
   const setEditingId = (next: string) => {
     lastEditingId = next;

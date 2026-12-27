@@ -5,7 +5,7 @@ import { MlxSuiteChecks } from "./MlxMeasurementChecks";
 import { useModels } from "../lib/useModels";
 import { useMlxModels } from "../lib/useMlxModels";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
-import { useBenchmarks, MATCH_LABEL, type MatchGroup } from "../lib/useBenchmarks";
+import { useBenchmarks } from "../lib/useBenchmarks";
 import { formatBytes, formatRelativeTime } from "../lib/format";
 import { renderBenchmarkCard, type BenchmarkCardData } from "../lib/exportImage";
 import { savePng } from "../lib/savePng";
@@ -13,47 +13,19 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { Meta, PageHeader, GhostButton, PrimaryButton } from "./PageHeader";
 import { ModelSelect } from "./ui/ModelSelect";
 import { Select } from "./ui/Select";
-import { Tabs } from "./ui/Tabs";
-import { Meter } from "./ui/SegmentedBar";
 import { ScenarioTable, type ScenarioRow } from "./ui/ScenarioTable";
 import {
   HEADLINE_SCENARIO,
   SCENARIOS_BY_COST,
   SUITE_ID,
-  numCtxFor,
 } from "../lib/scenarios";
 import { ChevronRightIcon, PlayIcon, DownloadIcon, ShareIcon, CloseIcon, WarningIcon, StopIcon } from "./icons";
-
-type BenchTab = "suite" | "leaderboard";
-
-/** Median of the group's decode throughput — what the tier is summarised by. */
-function medianTps(runs: BenchRun[]): number | null {
-  const xs = runs
-    .map((r) => r.decode_tps_median)
-    .filter((x): x is number => x != null)
-    .sort((a, b) => a - b);
-  if (xs.length === 0) return null;
-  const mid = Math.floor(xs.length / 2);
-  return xs.length % 2 === 0 ? (xs[mid - 1] + xs[mid]) / 2 : xs[mid];
-}
 
 function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const m = Math.floor(total / 60);
   const s = total % 60;
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-}
-
-/** Flags a run measured under thermal pressure. Silent otherwise — in a dense
- *  table only the exception is worth a flag; the full reading lives in the
- *  live-run card's `ThermalReadout`. */
-function ThermalBadge({ label }: { label: string | null }) {
-  if (label !== "throttled" && label !== "pressure") return null;
-  return (
-    <span title="The Mac was under thermal pressure during this run — numbers may be lower than a cool run.">
-      <WarningIcon className="size-3 shrink-0 text-warn" />
-    </span>
-  );
 }
 
 /** macOS `OSThermalPressureLevel`, as words. Anything above nominal means the
@@ -86,20 +58,14 @@ function ThermalReadout({ run }: { run: BenchRun | undefined }) {
 }
 
 /**
- * Benchmarks: pick a model, run it, and watch it happen — then see how it
- * ranks against every other model you've tested, and share a card of the
- * result.
+ * Benchmarks: pick a model, run it, and watch it happen — then share a
+ * card of the result.
  *
  * Top section (run setup / live run / history) is always visible, above the
  * suite/leaderboard/community tabs. One suite, run in full every time: nine
  * scenarios, each a (prompt tokens, generation tokens) shape with a use case
- * attached, at a context derived from what the scenario needs. The Leaderboard
- * ranks **models** against each other (not a separate leaderboard per model)
- * and is always scoped to one scenario, since tok/s only compares fairly at
- * the same shape. Rows are grouped by hardware match tier so a number from a
- * looser match is never presented as though it came from an identical Mac.
- * The Community tab has no backend — there is no results server to publish to
- * or read from — so it says so rather than showing invented runs.
+ * attached, at a context derived from what the scenario needs. Models
+ * are compared by speed in Explore, not here.
  */
 export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel?: {id: string; nonce: number} | null; onBusy?: (busy: boolean) => void; onDownloadChange?: (name: string | null) => void}) {
   const { models, downloads, startDownload, cancelDownload } = useModels();
@@ -112,9 +78,7 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
   const downloadName = mlx.download ? mlx.curated?.name ?? "MLX model" : null;
   useEffect(() => { onDownloadChange?.(downloadName); }, [downloadName, onDownloadChange]);
   useEffect(() => { if(openModel) {setSelected(openModel.id);setRuntime("ollama");} }, [openModel]);
-  const [tab, setTab] = useState<BenchTab>("suite");
   const [repeatsMode, setRepeatsMode] = useState<BenchRepeatsMode>("fast");
-  const [scenarioFilter, setScenarioFilter] = useState(HEADLINE_SCENARIO);
   const [shareCard, setShareCard] = useState<{ data: BenchmarkCardData; url: string } | null>(null);
 
   const modelId = runtime === "mlx" ? mlx.modelPath : selected ?? installed[0]?.id ?? null;
@@ -129,8 +93,8 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
   };
   const suiteId=runtime === "mlx" ? "anchor-mlx-scenarios" : SUITE_ID;
   const {
-    groups,
-    headlineGroups,
+    results,
+    headline: mine,
     progress,
     running,
     runState,
@@ -156,17 +120,7 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
     (runtime === "mlx" ? s.protocol === "mlx_worker_text_v1" : !s.protocol || s.protocol === "ollama_http_serving"));
   useEffect(()=>{let cancelled=false;setMlxChecks(null);if(runtime==="mlx" && mlxSession)invoke<MlxSuiteSummary>("mlx_suite_report",{id:mlxSession.id}).then(r=>{if(!cancelled)setMlxChecks(r);}).catch(e=>{if(!cancelled)mlx.setError(String(e));});return()=>{cancelled=true;};},[runtime,mlxSession?.id]);
 
-  // `groups` is driven entirely by which view is on screen: the Suite tab is
-  // about one model's nine scenarios, while the Leaderboard ranks every model
-  // against every other one (`model: null`) at one scenario, so tok/s compares
-  // like for like.
-  useEffect(() => {
-    if (tab === "suite") {
-      if (modelId) void load(modelId, suiteId);
-    } else if (tab === "leaderboard") {
-      void load(null, suiteId, scenarioFilter);
-    }
-  }, [modelId, tab, scenarioFilter, version, load, suiteId]);
+  useEffect(() => { if (modelId) void load(modelId, suiteId); }, [modelId, version, load, suiteId]);
 
   // Elapsed-time clock for the live-run card. Ticks locally rather than
   // threading a timestamp through every backend event.
@@ -178,20 +132,6 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
   }, [running]);
   const elapsedMs = runStartedAt != null ? nowTick - runStartedAt : 0;
 
-  // Header summary and the share card read the headline scenario only — one
-  // canonical number per model rather than eight competing ones.
-  const yours = headlineGroups.find((g) => g.quality === "exact");
-    const mine = yours?.runs.find((r) => r.source === "local");
-
-  const exactLocal = useMemo(
-    () => (groups.find((g) => g.quality === "exact")?.runs ?? []).filter((r) => r.source === "local"),
-    [groups],
-  );
-
-  // The shape behind the leaderboard's current scenario, spelled out under the
-  // chips now that the chips themselves only carry the name.
-  const activeScenario = SCENARIOS_BY_COST.find((s) => s.id === scenarioFilter);
-
   // A live run's rows win over stored ones, so the table fills in as it goes
   // rather than showing the previous run's numbers until the whole suite ends.
   const scenarioRows: ScenarioRow[] = useMemo(
@@ -200,14 +140,14 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
         const live = scenarios.find((x) => x.scenarioId === s.id);
         return {
           scenarioId: s.id,
-          run: running || runState ? live?.run : exactLocal.find((r) => r.prompt_id === s.id),
+          run: running || runState ? live?.run : results.find((r) => r.prompt_id === s.id),
           pending: running && live != null && live.run == null,
           state: live?.run ? undefined : running ? live ? "Running" : "Queued"
             : runState === "failed" && live ? "Failed" : runState === "stopped" && live ? "Stopped"
             : undefined,
         };
       }),
-    [exactLocal, scenarios, running, runState],
+    [results, scenarios, running, runState],
   );
   const unavailable = scenarioRows.filter(row => row.run &&
     (row.run.decode_tps_median == null || row.run.prefill_tps_median == null || row.run.ttft_ms_median == null));
@@ -298,71 +238,26 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
 
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5">
-        <Tabs
-          ariaLabel="Benchmarks view"
-          value={tab}
-          onChange={setTab}
-          items={[
-            { key: "suite", label: "Suite" },
-            { key: "leaderboard", label: "Leaderboard" },
-          ]}
-        />
+      <section aria-label="Suite results" className="flex flex-col gap-3">
         <span className="text-[11px] text-fg-muted">{runtime === "mlx" ? "MLX-LM" : "Ollama"} · post-first-token decode</span>
-      </div>
-
-      {tab === "suite" && (
-        <section className="flex flex-col gap-3">
-          {!modelId ? (
-            <p className="rounded-card border border-dashed border-hair2 px-4 py-10 text-center text-sm text-fg-muted">{runtime === "mlx" ? "Choose an MLX model above. Anchor downloads the files before you run the suite." : "Install a model to benchmark it."}</p>
-          ) : (
-            <ScenarioTable
-              rows={scenarioRows}
-              onSelect={(scenarioId) => {
-                setScenarioFilter(scenarioId);
-                setTab("leaderboard");
-              }}
-            />
-          )}
-          {modelId && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-fg-muted">
-            <span>TTFT in ms · Prefill and decode in tok/s</span>
-            <span>— not measured · N/A unavailable</span>
-          </div>}
-          {unavailable.length > 0 && <details className="group/unavailable text-xs text-fg-muted">
-            <summary className="flex cursor-pointer list-none items-center gap-1.5 hover:text-fg [&::-webkit-details-marker]:hidden"><ChevronRightIcon className="size-3.5 transition-transform group-open/unavailable:rotate-90" />Unavailable measurements <span className="data">{unavailable.length}</span></summary>
-            <div className="mt-3 flex max-w-[75ch] flex-col gap-2 leading-relaxed">
-              <p>The response was recorded, but these metrics could not be calculated. N/A is never treated as zero.</p>
-              <ul className="divide-y divide-hair">{unavailable.map(({scenarioId, run}) => <li key={scenarioId} className="flex flex-wrap justify-between gap-x-4 py-1.5"><span className="text-fg">{scenarioId}</span><span>{[run?.ttft_ms_median == null && "TTFT", run?.prefill_tps_median == null && "Prefill", run?.decode_tps_median == null && "Decode"].filter(Boolean).join(" · ")}</span></li>)}</ul>
-              <p>Decode needs an answer of at least 64 tokens and a supported timer. Prefill needs usable input, cache and timing counters. Each median requires a value from every planned repeat.</p>
-            </div>
-          </details>}
-        </section>
-      )}
-
-      {tab === "leaderboard" && (
-        <div className="flex flex-col gap-3.5">
-          <div className="flex flex-wrap items-center gap-4">
-            <label className="flex items-center gap-2 text-[13px] text-fg-muted">Scenario
-              <select aria-label="Leaderboard scenario" title={activeScenario?.label} value={scenarioFilter} onChange={e=>setScenarioFilter(e.target.value)} className="select-native data">
-                {SCENARIOS_BY_COST.map(sc=><option key={sc.id} value={sc.id}>{sc.id}</option>)}
-              </select>
-            </label>
-            {activeScenario && <span aria-label="Scenario token counts" className="data text-[11px] text-fg-muted">{activeScenario.promptTokens} in / {activeScenario.genTokens} out · {numCtxFor(activeScenario)/1024}K context</span>}
-            <span className="text-[11px] text-fg-muted">{runtime === "mlx" ? "Grouped by tokenizer and template" : "Runtime-reported rates"}</span>
+        {!modelId ? (
+          <p className="rounded-card border border-dashed border-hair2 px-4 py-10 text-center text-sm text-fg-muted">{runtime === "mlx" ? "Choose an MLX model above. Anchor downloads the files before you run the suite." : "Install a model to benchmark it."}</p>
+        ) : (
+          <ScenarioTable rows={scenarioRows} />
+        )}
+        {modelId && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-fg-muted">
+          <span>TTFT in ms · Prefill and decode in tok/s</span>
+          <span>— not measured · N/A unavailable</span>
+        </div>}
+        {unavailable.length > 0 && <details className="group/unavailable text-xs text-fg-muted">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 hover:text-fg [&::-webkit-details-marker]:hidden"><ChevronRightIcon className="size-3.5 transition-transform group-open/unavailable:rotate-90" />Unavailable measurements <span className="data">{unavailable.length}</span></summary>
+          <div className="mt-3 flex max-w-[75ch] flex-col gap-2 leading-relaxed">
+            <p>The response was recorded, but these metrics could not be calculated. N/A is never treated as zero.</p>
+            <ul className="divide-y divide-hair">{unavailable.map(({scenarioId, run}) => <li key={scenarioId} className="flex flex-wrap justify-between gap-x-4 py-1.5"><span className="text-fg">{scenarioId}</span><span>{[run?.ttft_ms_median == null && "TTFT", run?.prefill_tps_median == null && "Prefill", run?.decode_tps_median == null && "Decode"].filter(Boolean).join(" · ")}</span></li>)}</ul>
+            <p>Decode needs an answer of at least 64 tokens and a supported timer. Prefill needs usable input, cache and timing counters. Each median requires a value from every planned repeat.</p>
           </div>
-          <p className="text-xs text-fg-muted">Sorted by reported decode rate.</p>
-          {groups.length === 0 ? (
-            <p className="rounded-card border border-dashed border-hair2 px-4 py-10 text-center text-sm text-fg-muted">
-              No results for this scenario.
-            </p>
-          ) : (
-            groups.map((g) => (
-              <Group key={`${g.quality}:${g.runs[0]?.id}`} group={g} onShareRun={handleShareRun} />
-            ))
-          )}
-
-        </div>
-      )}
+        </details>}
+      </section>
 
       {runtime === "mlx" && <details className="group border-t border-hair pt-4">
         <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-fg-muted hover:text-fg [&::-webkit-details-marker]:hidden"><ChevronRightIcon className="size-3.5 transition-transform group-open:rotate-90" />Measurement checks</summary>
@@ -598,8 +493,7 @@ function LiveRunCard({
   </section>;
 }
 
-/** Recent runs, chronological (`bench_history`) — distinct from the
- *  leaderboard's rank-by-speed view below. */
+/** Recent runs, chronological (`bench_history`). */
 function HistoryCard({
   history,
   historyScope,
@@ -674,77 +568,6 @@ function HistoryCard({
         </div>
       </div>
     </div>
-  );
-}
-
-function Group({
-  group,
-  onShareRun,
-}: {
-  group: MatchGroup;
-  onShareRun: (run: BenchRun) => void;
-}) {
-  const median = medianTps(group.runs);
-  const best = Math.max(...group.runs.map((r) => r.decode_tps_median ?? 0), 1);
-
-  return (
-    <section className="flex flex-col gap-2.5">
-      <div className="flex items-baseline gap-2.5">
-        <span className="text-[13.5px] font-semibold text-fg">{MATCH_LABEL[group.quality]}</span>
-        <span className="data text-[11px] text-fg-subtle">
-          {group.runs.length} model{group.runs.length === 1 ? "" : "s"}
-          {median != null && ` · median ${median.toFixed(1)} tok/s`}
-        </span>
-      </div>
-      {group.referenceModel && <p className="break-words text-xs text-fg-muted">Matching {group.referenceModel} tokenizer and template</p>}
-      <div className="overflow-hidden rounded-card border border-hair">
-        {group.runs.map((r, i) => {
-          const mine = r.source === "local";
-          return (
-            <div
-              key={r.id}
-              className={[
-                "grid grid-cols-[26px_minmax(0,1fr)_minmax(0,1.6fr)_78px_34px] items-center gap-3 border-b border-hair px-4 py-2.5 last:border-b-0",
-                mine ? "bg-accent-soft" : "",
-              ].join(" ")}
-            >
-              <span aria-label="Reported rate order" className="data text-[11px] text-fg-subtle">{i + 1}</span>
-              <span className="flex min-w-0 flex-col gap-0.5">
-                <span
-                  className={`flex items-center gap-1.5 truncate text-[12.5px] font-medium ${mine ? "text-accent-text" : "text-fg"}`}
-                >
-                  {r.model_name}
-                  {r.quant && <span className="data ml-1.5 text-[10.5px] font-normal text-fg-subtle">{r.quant}</span>}
-                  <ThermalBadge label={r.thermal_label} />
-                </span>
-                <span className="data truncate text-[10.5px] text-fg-subtle">
-                  {r.hw.chip}
-                  {mine && " · this Mac"}
-                </span>
-              </span>
-              <Meter
-                fraction={(r.decode_tps_median ?? 0) / best}
-                color={mine ? "var(--accent)" : "var(--hair2)"}
-                height={6}
-              />
-              <span className={`data text-right text-[12.5px] ${mine ? "text-accent-text" : "text-fg"}`}>
-                {r.decode_tps_median != null ? `${r.decode_tps_median.toFixed(1)} t/s` : "N/A"}
-              </span>
-              <button
-                type="button"
-                onClick={() => onShareRun(r)}
-                disabled={r.decode_tps_median == null}
-                title="Share a card of this result"
-                aria-label={`Share ${r.model_name} result`}
-                className="flex size-7 items-center justify-center rounded-md text-fg-subtle transition-colors hover:text-fg disabled:pointer-events-none disabled:opacity-30"
-              >
-                <ShareIcon className="size-3.5" />
-              </button>
-            </div>
-          );
-        })}
-      </div>
-    </section>
   );
 }
 

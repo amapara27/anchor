@@ -5,34 +5,13 @@
 // from a superseded run so a stale stream can't overwrite fresh state.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { BenchProgress, BenchRepeatsMode, BenchRun, BenchSessionSummary, MatchQuality, BenchRuntime } from "../types";
+import type { BenchProgress, BenchRepeatsMode, BenchRun, BenchSessionSummary, BenchRuntime } from "../types";
 import { HEADLINE_SCENARIO, SCENARIOS_BY_COST, SUITE_ID } from "./scenarios";
 import { MEASUREMENTS_EVENT } from "./useMeasurements";
 import { recordUse } from "./lastUsed";
 
-/** Results grouped by how well the measuring machine matches this one. */
-export interface MatchGroup {
-  quality: MatchQuality;
-  runs: BenchRun[];
-  referenceModel?: string;
-}
-
-/** Group order, most specific first. Mirrors the backend's numeric tier. */
-const GROUP_ORDER: MatchQuality[] = ["exact", "same_chip_memory", "same_family"];
-
-/** Human labels for each tier. A looser match must never read as an exact one. */
-export const MATCH_LABEL: Record<MatchQuality, string> = {
-  exact: "Your exact Mac",
-  same_chip_memory: "Same chip, different cores",
-  same_family: "Same chip family",
-};
-
-function group(runs: BenchRun[]): MatchGroup[] {
-  return GROUP_ORDER.map((quality) => ({
-    quality,
-    runs: runs.filter((r) => (r.match_quality ?? "same_family") === quality),
-  })).filter((g) => g.runs.length > 0);
-}
+/** Runs measured on this Mac. */
+const ownRuns = (runs: BenchRun[]) => runs.filter((r) => r.match_quality === "exact" && r.source === "local");
 
 /** Live progress for one scenario. Context is derived from the scenario, so
  *  the id alone identifies the row. */
@@ -48,12 +27,9 @@ export interface ScenarioProgress {
 const WAVEFORM_LENGTH = 52;
 
 export function useBenchmarks(modelId: string | null, runtime: BenchRuntime = "ollama") {
-  const [groups, setGroups] = useState<MatchGroup[]>([]);
-  // This model's headline scenario, fetched separately because `groups` gets
-  // repointed at a cross-model ranking whenever the Leaderboard tab is open —
-  // the page's "Your machine" summary and the Share card need one model's
-  // number either way.
-  const [headlineGroups, setHeadlineGroups] = useState<MatchGroup[]>([]);
+  const [results, setResults] = useState<BenchRun[]>([]);
+  // One canonical number per model, for the status card and the share card.
+  const [headline, setHeadline] = useState<BenchRun | undefined>();
   const [progress, setProgress] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [runState, setRunState] = useState<"finished" | "stopped" | "failed" | null>(null);
@@ -82,28 +58,22 @@ export function useBenchmarks(modelId: string | null, runtime: BenchRuntime = "o
   const loadId = useRef(0);
   useEffect(() => { setScenarios([]); setWaveform([]); setError(null); setRunState(null); setRunStartedAt(null); }, [modelId, runtime]);
 
-  /** Loads results, optionally filtered to one suite/scenario/context.
-   *  `id: null` ranks every benchmarked model against every other one — the
-   *  leaderboard's cross-model view, which only means anything once
-   *  `scenarioId` pins the comparison to one apples-to-apples shape. */
+  /** Loads one model's results in one suite. */
   const load = useCallback(
-    async (id: string | null, suiteId?: string, scenarioId?: string, numCtx?: number) => {
+    async (id: string, suiteId: string) => {
       const requestId=++loadId.current;
       try {
-        const results = runtime === "mlx" && id == null
-          ? (await invoke<BenchRun[][]>("mlx_leaderboard", {promptId: scenarioId ?? null}))
-              .flatMap(rows => group(rows).map(g => ({...g, referenceModel: rows[0]?.model_name})))
-          : group(await invoke<BenchRun[]>(runtime === "mlx" ? "mlx_suite_runs" : "bench_runs_for_model", {
-              modelPath:id,referencePath:id,history:false,model:id,suiteId:suiteId ?? null,promptId:scenarioId ?? null,numCtx:numCtx ?? null,
-            }));
+        const runs = await invoke<BenchRun[]>(runtime === "mlx" ? "mlx_suite_runs" : "bench_runs_for_model", {
+          modelPath:id,referencePath:id,history:false,model:id,suiteId,promptId:null,numCtx:null,
+        });
         if(requestId!==loadId.current)return;
-        setGroups(results);
+        setResults(ownRuns(runs));
         setLoadError(null);
       } catch (e) {
         if(requestId!==loadId.current)return;
         // An uninstalled model or offline Ollama already comes back as empty
         // results, so anything landing here is a real read failure.
-        setGroups([]);
+        setResults([]);
         setLoadError(String(e));
       }
     },
@@ -113,7 +83,7 @@ export function useBenchmarks(modelId: string | null, runtime: BenchRuntime = "o
   useEffect(() => {
     let cancelled = false;
     if (!modelId) {
-      setHeadlineGroups([]);
+      setHeadline(undefined);
       return;
     }
     invoke<BenchRun[]>(runtime === "mlx" ? "mlx_suite_runs" : "bench_runs_for_model", {
@@ -123,15 +93,15 @@ export function useBenchmarks(modelId: string | null, runtime: BenchRuntime = "o
       promptId: HEADLINE_SCENARIO,
       numCtx: null,
     })
-      .then((runs) => !cancelled && setHeadlineGroups(group(runs)))
-      .catch(() => !cancelled && setHeadlineGroups([]));
+      .then((runs) => !cancelled && setHeadline(ownRuns(runs)[0]))
+      .catch(() => !cancelled && setHeadline(undefined));
     return () => {
       cancelled = true;
     };
   }, [modelId, runtime, version]);
 
   // History panel: chronological (`bench_history`), distinct from the
-  // rank-by-speed queries above. `limit` is fetched generously (50) even
+  // results above. `limit` is fetched generously (50) even
   // though only a handful render, so the panel's own summary line ("N runs ·
   // M models") reflects real totals rather than just what's on screen.
   useEffect(() => {
@@ -249,8 +219,8 @@ export function useBenchmarks(modelId: string | null, runtime: BenchRuntime = "o
   );
 
   return {
-    groups,
-    headlineGroups,
+    results,
+    headline,
     progress,
     running,
     runState,

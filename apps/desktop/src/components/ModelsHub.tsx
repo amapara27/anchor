@@ -65,6 +65,7 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
   const [findMode, setFindMode] = useState<"discover" | "browse">("discover");
   const [compared, setCompared] = useState(false);
   const [fitsOnly, setFitsOnly] = useState(false);
+  const [bySpeed, setBySpeed] = useState(false);
   useEffect(() => { setTab(initialTab); if (initialTab === "compare") setCompared(true); if (initialTab === "browse") setFindMode("browse"); }, [initialTab]);
   useEffect(() => { if (openModel) { setTab("installed"); setSelected(models.find(m => m.id === openModel.id) ?? null); } }, [openModel, models]);
   const installed = models.filter(m => m.status === "installed");
@@ -82,6 +83,7 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
   };
   const missing = server != null && server.local && !server.reachable && !server.installed;
   const rows = installed.filter(m => (!query || (m.name + " " + m.id).toLowerCase().includes(query.toLowerCase())) && (!fitsOnly || hintFor(m).tier === "ok"));
+  if (bySpeed) rows.sort((a, b) => (hintFor(b).tps?.value ?? -1) - (hintFor(a).tps?.value ?? -1));
   const active = selected ? models.find(m => m.id === selected.id) ?? selected : null;
   const switchTab = (next: ModelsTab) => { setTab(next); onTabChange(next); setSelected(null); if (next === "compare") setCompared(true); };
   return <div className="scrollbar-slim min-w-0 flex-1 overflow-y-auto">
@@ -112,7 +114,8 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
       {tab === "installed" && (loading ? <p role="status">Loading your models…</p> : installed.length === 0 ?
         <div className="py-12"><h2 className="text-lg font-medium">Choose your first local model</h2><PrimaryButton onClick={() => switchTab("discover")} className="mt-4">Find a model</PrimaryButton></div> :
         <div aria-label="Installed model list" className="model-table">
-          <div className="model-columns model-table-header th" aria-hidden="true"><span>model</span><span>size</span><span>quant</span><span>fit @ {formatContext(fitCtx)}</span><span>decode</span><span /></div>
+          <div className="model-columns model-table-header th"><span aria-hidden>model</span><span aria-hidden>size</span><span aria-hidden>quant</span><span aria-hidden>fit @ {formatContext(fitCtx)}</span>
+            <button type="button" aria-label="Sort by decode speed, fastest first" aria-pressed={bySpeed} title="Sort by decode speed, fastest first" onClick={() => setBySpeed(v => !v)} className={"flex items-center gap-1 text-left transition-colors hover:text-fg " + (bySpeed ? "text-fg" : "")}>decode<ChevronRightIcon className={"size-3 rotate-90 " + (bySpeed ? "" : "opacity-50")} /></button><span aria-hidden /></div>
           {rows.map(m => {const hint=hintFor(m); const stale=staleFor(m); const cell=(name: string) => `model-${name}-${m.id}`; return <button key={m.id} aria-label={"Inspect " + m.name} aria-describedby={["size","fit","speed"].map(cell).join(" ")} aria-pressed={active?.id === m.id} onClick={() => select(m.id)} className="model-columns model-row">
             <span className="flex min-w-0 items-baseline gap-2.5"><span className="truncate text-[13px] font-medium">{m.name}</span>{m.id !== m.name && <span className="data truncate text-[11px] text-fg-subtle">{m.id}</span>}</span>
             <span id={cell("size")} className="data text-[12px] text-fg-muted">{formatBytes(m.size_bytes)}</span><span className="data text-[12px] text-fg-muted">{m.spec.quant}</span>

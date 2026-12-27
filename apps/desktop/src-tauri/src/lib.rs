@@ -866,14 +866,6 @@ async fn mlx_suite_runs(
     .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
-async fn mlx_leaderboard(app: AppHandle, prompt_id: Option<String>) -> Result<Vec<Vec<BenchRun>>, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        registry(&app)?.mlx_leaderboard(&hw_identity(&app)?, prompt_id.as_deref())
-            .map_err(|e| e.to_string())
-    }).await.map_err(|e| e.to_string())?
-}
-
 /// The digest of an installed model. `None` when it isn't installed or Ollama
 /// is unreachable: results are matched by digest, so there is nothing to show.
 async fn installed_digest(model: &str) -> Option<String> {
@@ -1048,7 +1040,6 @@ pub fn run() {
             run_mlx_suite,
             mlx_suite_report,
             mlx_suite_runs,
-            mlx_leaderboard,
             restart_app,
             os_supports,
             bench_runs_for_model,

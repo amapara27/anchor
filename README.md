@@ -73,18 +73,14 @@ Open **Explore** to browse a curated catalog (filter by name, publisher or use c
 
 Run nine text workloads (classification, summarization, explanation, creative writing, document Q&A, detailed replies, reasoning and code generation) on **Ollama** or the optional **MLX** runtime. Pick a model, then **Run suite**. Fast and Thorough control the repeat budget.
 
-The headline numbers are **decode speed after the first token** and **TTFT**, the wait from request dispatch to first output. A live waveform shows chunks/s during the run, and the **Leaderboard** ranks every benchmarked model per workload and runtime.
+The headline numbers are **decode speed after the first token** and **TTFT**, the wait from request dispatch to first output. A live waveform shows chunks/s during the run. In **Explore**, sort your models by the **decode** column to see which run fastest.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/bench-ollama-light.png">
   <img src="docs/screenshots/bench-ollama-dark.png" alt="Benchmark suite results on Ollama">
 </picture>
-<picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/bench-leaderboard-light.png">
-  <img src="docs/screenshots/bench-leaderboard-dark.png" alt="Leaderboard ranking models on this Mac">
-</picture>
 
-- **Evidence, not just numbers.** Every session keeps its configuration, raw events, warmups and failed or cancelled attempts. Missing measurements stay unavailable instead of showing as zero.
+- **Evidence, not just numbers.** Every session keeps its configuration, answers, counters, timings, warmups and failed or cancelled attempts. Missing measurements stay unavailable instead of showing as zero.
 - **MLX in the same flow.** On Apple Silicon with [uv](https://docs.astral.sh/uv/), choose **MLX → model → Download model → Run suite**. Anchor verifies pinned checksums and builds the locked worker environment. 64 paired catalog entries span Ollama and MLX, including Qwen 3–3.8, Gemma 3/4 and Ministral 3.
 
 <picture>

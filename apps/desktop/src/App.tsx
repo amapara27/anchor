@@ -15,6 +15,7 @@ import { ChatIcon, CompareIcon, LayersIcon, SettingsIcon, StorageIcon, ZapIcon }
 import { useHardwareProfile } from "./lib/useHardwareProfile";
 import { formatBytes } from "./lib/format";
 import { useQuickMeasure } from "./lib/useQuickMeasure";
+import { TRIAL_PRESET } from "./lib/usePresets";
 
 export default function App() {
   return <ModelsProvider><ChatProvider><Workspace /></ChatProvider></ModelsProvider>;
@@ -54,7 +55,7 @@ function Workspace() {
   const tryModel = async (id: string, context: number) => {
     const presets = await invoke<Preset[]>("list_presets");
     const defaults = presets.find(p=>p.id === "default");
-    const preset = {...defaults, id: "trial-context-" + context, name: context / 1024 + "K context", system: defaults?.system ?? null, temperature: defaults?.temperature ?? null, top_p: defaults?.top_p ?? null, model: null, num_ctx: context, created_ms: Date.now()};
+    const preset = {...defaults, id: TRIAL_PRESET + context, name: context / 1024 + "K context", system: defaults?.system ?? null, temperature: defaults?.temperature ?? null, top_p: defaults?.top_p ?? null, model: null, num_ctx: context, created_ms: Date.now()};
     await invoke("save_preset", {preset});
     window.dispatchEvent(new Event("anchor:presets"));
     await create(id, preset.id);
