@@ -190,6 +190,63 @@ pub(super) fn rate(count: Option<u64>, duration: Option<u64>) -> Metric {
     }
 }
 
+fn attempt_metrics(session: &BenchSession, attempt: &Attempt) -> Result<AttemptMetrics> {
+    if session.config.mlx.is_some() { super::mlx_suite::metrics(attempt, session) }
+    else { recalculate_with(attempt, session.formula_version, session.config.decode_convention) }
+}
+
+/// Folds a reply's chunks into the first of each kind (silent, reasoning, answer) and one holding the
+/// rest, so text, counters and every timing used by replay survive. `None` when a frame isn't JSON.
+fn compact(events: &[RawEvent]) -> Option<Vec<RawEvent>> {
+    fn flush(kept: &mut Vec<RawEvent>, rest: &mut Option<(u64, serde_json::Value)>) {
+        if let Some((at_ns, frame)) = rest.take() {
+            kept.push(RawEvent { at_ns, kind: EventKind::Frame { bytes: frame.to_string().into_bytes() } });
+        }
+    }
+    let (mut kept, mut rest, mut stage) = (Vec::new(), None, None);
+    for event in events {
+        let EventKind::Frame { bytes } = &event.kind else {
+            flush(&mut kept, &mut rest);
+            kept.push(event.clone());
+            continue;
+        };
+        let mut frame: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+        if frame["done"] != false {
+            flush(&mut kept, &mut rest);
+            // Ollama repeats the whole conversation here as token ids; nothing reads them.
+            let repeated = frame["done"] == true && frame.as_object_mut()?.remove("context").is_some();
+            kept.push(if repeated { RawEvent { at_ns: event.at_ns, kind: EventKind::Frame { bytes: frame.to_string().into_bytes() } } } else { event.clone() });
+            continue;
+        }
+        let has = |key: &str| frame[key].as_str().is_some_and(|s| !s.is_empty());
+        let (answer, reasoning) = (has("response"), has("thinking"));
+        let next = if answer || stage == Some(2) { 2 } else if reasoning || stage == Some(1) { 1 } else { 0 };
+        if stage != Some(next) {
+            flush(&mut kept, &mut rest);
+            stage = Some(next);
+            kept.push(event.clone());
+            continue;
+        }
+        let Some((at_ns, merged)) = &mut rest else {
+            if let Some(id) = frame.as_object_mut()?.remove("token_id") { frame["token_ids"] = vec![id].into(); }
+            rest = Some((event.at_ns, frame));
+            continue;
+        };
+        if answer || reasoning { *at_ns = event.at_ns; }
+        for key in ["response", "thinking"] {
+            if let Some(text) = frame[key].as_str().filter(|s| !s.is_empty()) {
+                merged[key] = format!("{}{text}", merged[key].as_str().unwrap_or("")).into();
+            }
+        }
+        if let Some(ids) = merged["token_ids"].as_array_mut() { ids.push(frame["token_id"].clone()); }
+        for key in ["worker_ns", "generation_tokens"] {
+            if !frame[key].is_null() { merged[key] = frame[key].clone(); }
+        }
+    }
+    flush(&mut kept, &mut rest);
+    Some(kept)
+}
+
 /// Cumulative counters are consumed once, at a single valid terminal frame.
 pub fn recalculate(attempt: &Attempt, formula_version: u32) -> Result<AttemptMetrics> {
     recalculate_with(attempt, formula_version, None)
@@ -355,8 +412,14 @@ impl Registry {
         Ok(attempt)
     }
 
-    pub(crate) fn finish_bench_attempt(&self, attempt: &Attempt) -> Result<()> {
+    pub(crate) fn finish_bench_attempt(&self, session: &BenchSession, attempt: &Attempt) -> Result<()> {
         // shortcut: frames commit at finalization; add a streaming journal for crash-durable traces.
+        let short = compact(&attempt.events).map(|events| Attempt { events, ..attempt.clone() });
+        let same = |short: &Attempt| -> Result<bool> {
+            Ok(serde_json::to_value(attempt_metrics(session, short)?)? == serde_json::to_value(attempt_metrics(session, attempt)?)?)
+        };
+        // A reply that would replay differently keeps every chunk.
+        let attempt = match &short { Some(short) if same(short)? => short, _ => attempt };
         let changed = self.connect()?.execute("UPDATE benchmark_attempts SET record_json=?2, finished=TRUE WHERE id=?1 AND finished=FALSE",
             rusqlite::params![attempt.id, serde_json::to_string(attempt)?])?;
         if changed != 1 { return Err(crate::Error::Ollama("benchmark attempt already finalized or missing".into())); }
@@ -443,7 +506,7 @@ impl EvidenceExport {
         if is_mlx && (self.session.config.protocol!=super::mlx_suite::PROTOCOL || self.session.config.mlx.as_ref().is_none_or(|m|!matches!(m.protocol_version,1|2))) {
             return Err(crate::Error::Native("unsupported MLX text protocol".into()));
         }
-        let mut metrics: Vec<_> = self.attempts.iter().map(|a| if is_mlx {super::mlx_suite::metrics(a,&self.session)} else {recalculate_with(a, self.session.formula_version, self.session.config.decode_convention)}).collect::<Result<_>>()?;
+        let mut metrics: Vec<_> = self.attempts.iter().map(|a| attempt_metrics(&self.session, a)).collect::<Result<_>>()?;
         if self.session.formula_version >= 2 && !is_mlx {
             for (a, m) in self.attempts.iter().zip(&mut metrics) {
                 if decode_timing(a).is_some_and(|o|

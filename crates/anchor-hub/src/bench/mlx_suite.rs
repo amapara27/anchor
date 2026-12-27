@@ -128,12 +128,15 @@ pub fn metrics(a: &Attempt, session: &BenchSession) -> Result<AttemptMetrics> {
                 if v["done"] == true {
                     terminal = Some(v);
                 } else {
-                    if count(&v, "generation_tokens") != Some(tokens.len() as u64 + 1)
-                        || count(&v, "token_id").is_none()
+                    // Stored replies hold their later tokens in one frame.
+                    let ids = v["token_ids"].as_array().cloned().unwrap_or_else(|| vec![v["token_id"].clone()]);
+                    if count(&v, "generation_tokens") != Some((tokens.len() + ids.len()) as u64)
+                        || ids.is_empty()
+                        || ids.iter().any(|id| !id.is_u64())
                     {
                         m.validation_errors.push("nonconserving_token_trace".into());
                     }
-                    tokens.push(v["token_id"].clone());
+                    tokens.extend(ids);
                 }
             }
             "attempt_finished" => {
@@ -671,6 +674,7 @@ impl Registry {
                         finished = true;
                         if attempt.plan_index + 1 < session.config.attempts.len() {
                             self.finish_mlx_text_attempt(
+                                &session,
                                 &mut attempt,
                                 clock,
                                 Outcome::Completed,
@@ -753,7 +757,7 @@ impl Registry {
         } else {
             outcome
         };
-        self.finish_mlx_text_attempt(&mut attempt, clock, attempt_outcome, reason.clone())?;
+        self.finish_mlx_text_attempt(&session, &mut attempt, clock, attempt_outcome, reason.clone())?;
         let derived = self.bench_evidence(&session.id)?.derived;
         if outcome == Outcome::Completed
             && (derived.scenarios.iter().any(|m| !m.complete)
@@ -788,6 +792,7 @@ impl Registry {
 
     fn finish_mlx_text_attempt(
         &self,
+        session: &BenchSession,
         a: &mut Attempt,
         clock: Instant,
         outcome: Outcome,
@@ -806,6 +811,6 @@ impl Registry {
             at_ns: clock.elapsed().as_nanos() as u64,
             kind: EventKind::Outcome,
         });
-        self.finish_bench_attempt(a)
+        self.finish_bench_attempt(session, a)
     }
 }

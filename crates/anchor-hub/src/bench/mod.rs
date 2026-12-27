@@ -467,7 +467,7 @@ impl Registry {
             }
         }
         attempt.error = failure.as_ref().map(ToString::to_string);
-        self.finish_bench_attempt(&attempt)?;
+        self.finish_bench_attempt(session, &attempt)?;
         if let Some(error) = failure { return Err(error); }
         let metrics = evidence::recalculate_with(&attempt, session.formula_version, session.config.decode_convention)?;
         Ok((attempt, metrics))

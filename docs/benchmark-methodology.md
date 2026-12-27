@@ -46,7 +46,7 @@ flowchart LR
   subgraph G["Each context group, smallest first"]
     U["Unload model<br/>or fresh MLX cache"] --> W["Warm up<br/>kept, never counted"] --> M["Measured repeats<br/>one at a time"]
   end
-  M --> E["Store every attempt<br/>raw frames · counters · outcome"]
+  M --> E["Store every attempt<br/>answer · timings · counters · outcome"]
   E --> C{"All repeats<br/>valid?"}
   C -->|yes| S["Medians"]
   C -->|no| X["Unavailable<br/>reason kept"]
@@ -166,7 +166,7 @@ The MLX catalog pins 65 variants (repository, commit, file sizes and checksums i
 
 Ollama's KV-cache precision and flash-attention settings are unknown when the server doesn't expose them. A matching model name or "8-bit" label doesn't make weights, tokenizer or template identical across runtimes.
 
-**Reading the leaderboard.** It orders reported decode rates for one workload, context and method, with runtimes kept separate. MLX rows additionally require a matching tokenizer/template, runtime, prompt version, hardware and OS. There is no task scorer, quality check, randomized pairing or uncertainty estimate, so a higher rank is not a better model. For your own comparisons: same workload and power state, no competing inference, and keep every run.
+**Reading the leaderboard.** The terminal's `/leaderboard` and `anchor bench top` rank models; the app only sorts installed models by decode speed. A ranking orders reported decode rates for one workload, context and method, with runtimes kept separate. MLX rows additionally require a matching tokenizer/template, runtime, prompt version, hardware and OS. There is no task scorer, quality check, randomized pairing or uncertainty estimate, so a higher rank is not a better model. For your own comparisons: same workload and power state, no competing inference, and keep every run.
 
 ## Inspect and reproduce a result
 
@@ -177,7 +177,7 @@ anchor bench export SESSION_ID --include-content > evidence.json   # may contain
 anchor bench replay evidence.json                                  # recalculate from raw evidence
 ```
 
-Replay ignores exported derived values and recomputes from raw frames using the recorded formula version. It checks structure and arithmetic; it can't prove edited JSON came from real hardware. Stop and graceful failures keep finalized evidence; a hard kill can lose the in-flight attempt.
+Replay ignores exported derived values and recomputes from the stored events using the recorded formula version. Each reply is stored as its first chunk, one entry holding the rest of the text, and the runtime's final counters; the arrival time of every chunk in between is not kept. It checks structure and arithmetic; it can't prove edited JSON came from real hardware. Stop and graceful failures keep finalized evidence; a hard kill can lose the in-flight attempt.
 
 **Versions.** Current sessions use evidence record 1, formula 3, method 6 and prompt catalog 2. Evidence from formulas 1 and 2 still replays with its original arithmetic. Method 5 allowed prompt-cache hits between repeats, so its TTFT reads too low. Older methods stay in history with a legacy label and are excluded from current rankings. Any change to formulas, workload shape, context or repeat policy needs a new method version; prompt text changes need a new prompt-catalog version.
 

@@ -93,7 +93,7 @@ impl Fixture {
                             let count = req["options"]["num_predict"].as_u64().unwrap_or(32).min(84);
                             let mut final_frame = json!({"done":true,"done_reason":"length","prompt_eval_count":total,"prompt_eval_cached_count":cached,"prompt_eval_duration":prompt_ns,
                                 "eval_count":if mode == 2 && !warmup {0} else {count},"eval_duration":(count as f64 / tps * 1e9) as u64,
-                                "load_duration":if warmup {2_000_000_000u64} else {0},"total_duration":4_000_000_000u64});
+                                "load_duration":if warmup {2_000_000_000u64} else {0},"total_duration":4_000_000_000u64,"context":[1,2,3]});
                             if mode == 9 { final_frame.as_object_mut().unwrap().remove("prompt_eval_cached_count"); }
                             if mode == 12 && !warmup { final_frame["eval_count"] = json!(-1); }
                             if mode == 14 && !warmup { final_frame["eval_duration"] = json!(0); }
@@ -504,6 +504,25 @@ async fn measurements_survive_http_streaming_persistence_and_legacy_migration() 
     assert_eq!(synthetic.session.config.native.as_ref().unwrap()["decode_steps"], 64);
     assert_eq!(synthetic.attempts.len(), old.attempts.len());
     assert!(synthetic.derived.attempts.is_empty() && synthetic.derived.scenarios.is_empty());
+}
+
+#[tokio::test]
+async fn stored_replies_keep_text_counters_and_timings_without_every_chunk() {
+    use anchor_hub::bench::evidence::EventKind;
+    let fixture = Fixture::start();
+    fixture.mode.store(7, Ordering::Relaxed); // fourteen chunks, 10 ms apart
+    let registry = fixture.registry("short-form.db");
+    let run = registry.run_benchmark("fixture:latest", &fixture_mac(), "e2e", RepeatsMode::Fast, Some("classify"), &AtomicBool::new(false), |_|{}).await.unwrap().remove(0);
+    let evidence = registry.bench_evidence(&run.id).unwrap();
+    for (attempt, metrics) in evidence.attempts.iter().zip(&evidence.derived.attempts) {
+        let frames: Vec<Value> = attempt.events.iter().filter_map(|e| if let EventKind::Frame {bytes} = &e.kind {serde_json::from_slice(bytes).ok()} else {None}).collect();
+        assert_eq!(frames.len(), 3, "first chunk, the rest, final counters");
+        assert_eq!(frames.iter().filter_map(|f| f["response"].as_str()).collect::<String>(), "answer".repeat(14));
+        assert_eq!(frames[2]["eval_count"].as_u64(), evidence.session.config.attempts[attempt.plan_index].request.num_predict);
+        assert!(frames[2].get("context").is_none(), "the conversation is not stored twice");
+        assert!(metrics.validation_errors.is_empty(), "{:?}", metrics.validation_errors);
+        assert!(metrics.last_content_ms.value.unwrap() - metrics.first_output_ms.value.unwrap() >= 100.0, "the last chunk keeps its own time");
+    }
 }
 
 #[tokio::test]
