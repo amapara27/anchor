@@ -99,10 +99,17 @@ In a long chat, the instructions you gave at the start end up far back, and a mo
 
 Measured on an M4 with 16 GB:
 
-@RESULTS@
+| Model | After 1K | After 6K | After 13K | Time |
+|---|---:|---:|---:|---:|
+| Qwen 3.5 4B | 10 of 10 | 10 of 10 | 10 of 10 | 2 min 14 s |
+| Llama 3.2 3B (Q4_K_M) | 10 of 10 | 9 of 10 | 9 of 10 | 1 min 27 s |
+| Llama 3.2 3B (Q2_K) | 6 of 10 | 5 of 10 | 5 of 10 | 1 min 44 s |
+
+The last two rows are the same model. Q2_K is compressed much harder, and that is what this check shows most clearly.
 
 **What to keep in mind.**
 - It is a small test. A difference of one or two rules means little.
+- A miss after only 1K tokens means the model struggles with the rule itself. Only a rule that was followed early and missed later points to the length of the chat.
 - The rules are short and clear, and the filler is bland. A real chat with changing subjects or conflicting instructions can be harder.
 - It stops at about 13K tokens, so it says nothing about longer chats.
 
