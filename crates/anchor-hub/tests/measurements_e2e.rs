@@ -735,3 +735,61 @@ async fn tool_check_scores_each_kind_of_call_and_keeps_only_finished_runs() {
     assert!(plain.requests.lock().unwrap().iter().all(|r| !r.is_object()));
     for path in [db.clone(), db.with_extension("stop.db"), db.with_extension("plain.db")] { let _ = std::fs::remove_file(path); }
 }
+
+#[tokio::test]
+async fn context_copy_is_created_once_and_never_overwrites() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = format!("http://{}", listener.local_addr().unwrap());
+    let creates = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let seen = creates.clone();
+    // The thread blocks in accept and ends with the test process.
+    std::thread::spawn(move || for stream in listener.incoming() {
+        let mut stream = stream.unwrap();
+        let (mut bytes, mut block) = (Vec::new(), [0; 4096]);
+        let (path, body) = loop {
+            let n = stream.read(&mut block).unwrap_or(0);
+            bytes.extend_from_slice(&block[..n]);
+            let Some(i) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else { if n == 0 { break (String::new(), Value::Null) } continue };
+            let header = String::from_utf8_lossy(&bytes[..i]).to_string();
+            let length: usize = header.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap_or(0);
+            if bytes.len() >= i + 4 + length || n == 0 { break (header.split_whitespace().nth(1).unwrap_or("").to_string(), serde_json::from_slice(&bytes[i + 4..]).unwrap_or(Value::Null)); }
+        };
+        let (status, response) = match path.as_str() {
+            "/api/tags" => ("200 OK", json!({"models":[{"name":"fixture:latest"},{"name":"fixture:32k"},{"name":"fixture:plain"}]}).to_string()),
+            "/api/show" => ("200 OK", json!({"parameters": if body["name"] == "fixture:32k" { "stop \"x\"\nnum_ctx                        32768" } else { "" }}).to_string()),
+            "/api/create" => {
+                seen.lock().unwrap().push(body.clone());
+                match body["model"].as_str().unwrap() {
+                    "fixture:latest-bad" => ("200 OK", "{\"status\":\"gathering\"}\n{\"error\":\"unsupported architecture\"}\n".into()),
+                    "fixture:latest-cut" => ("200 OK", "{\"status\":\"gathering\"}\n".into()),
+                    "fixture:latest-no" => ("400 Bad Request", json!({"error":"invalid model name"}).to_string()),
+                    _ => ("200 OK", "{\"status\":\"using existing layer\"}\n{\"status\":\"success\"}\n".into()),
+                }
+            }
+            _ => ("404 Not Found", String::new()),
+        };
+        let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response}", response.len());
+    });
+    let db = std::env::temp_dir().join(format!("anchor-copy-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
+    let registry = Registry::open_with_host(db.clone(), host).unwrap();
+    let copy = |name: &'static str, ctx: u32| { let registry = &registry; async move { registry.create_context_copy("fixture:latest", name, ctx).await } };
+
+    let made = copy("fixture:latest-32k", 32768).await.unwrap();
+    assert_eq!((made.created, made.num_ctx), (true, Some(32768)));
+    assert_eq!(creates.lock().unwrap()[0], json!({"model":"fixture:latest-32k","from":"fixture:latest","parameters":{"num_ctx":32768}}));
+    // Taken names are reported with their own context, in any case, and left alone.
+    for (name, num_ctx) in [("Fixture:32K", Some(32768)), ("fixture:plain", None)] {
+        let taken = copy(name, 32768).await.unwrap();
+        assert_eq!((taken.created, taken.num_ctx), (false, num_ctx), "{name}");
+    }
+    assert_eq!(creates.lock().unwrap().len(), 1);
+    for (name, ctx) in [("fixture:latest-1k", 1024), ("fixture:latest-big", 131073), ("fixture", 32768)] {
+        assert!(copy(name, ctx).await.is_err(), "{name}");
+    }
+    assert_eq!(creates.lock().unwrap().len(), 1, "invalid requests never reach Ollama");
+    for (name, message) in [("fixture:latest-bad", "unsupported architecture"), ("fixture:latest-cut", "stopped before"), ("fixture:latest-no", "invalid model name")] {
+        let error = copy(name, 32768).await.unwrap_err().to_string();
+        assert!(error.contains(message), "{name}: {error}");
+    }
+    let _ = std::fs::remove_file(db);
+}

@@ -62,6 +62,7 @@ Open **Explore** to browse a curated catalog (filter by name, publisher or use c
 - **Full breakdown.** Weights, KV cache, compute buffer and OS reserve before you spend disk or memory finding out the hard way. The KV term is checked against Ollama's own allocations; see [fit methodology](docs/fit-methodology.md).
 - **Per-quant table.** Every published quantization of a model size with its download, estimated RAM and headroom, so you can pick the variant that fits.
 - **Predicted vs observed.** After a measurement, the inspector shows the estimate next to what Ollama actually allocated.
+- **Larger-context copy.** One click makes a copy of an installed Ollama model that loads with the context you picked, for apps that don't set one. It shares the original's weights, so it takes almost no extra disk space.
 - **Tool-call check.** Asks an installed Ollama model 50 fixed questions and counts the calls that were right, right but the wrong type, or wrong. Every miss shows what was expected and what the model sent. The questions come from the public [BFCL](https://github.com/ShishirPatil/gorilla) set.
 - **Use from other apps.** Copyable `ollama run`, OpenAI-compatible base URL and a `curl` snippet for any installed model.
 

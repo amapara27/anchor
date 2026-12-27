@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { LibraryModel } from "../types";
 import { useModels } from "../lib/useModels";
-import { useStorageScan } from "../lib/useStorageScan";
+import { onDisk, useStorageScan } from "../lib/useStorageScan";
 import { formatBytes } from "../lib/format";
 import { getLastUsed, isStale, STALE_DAYS } from "../lib/lastUsed";
 import { PageHeader, GhostButton } from "./PageHeader";
@@ -46,7 +46,6 @@ function formatLastUsed(ms: number | null): string {
  */
 export function StoragePage() {
   const { models, error, removeModel } = useModels();
-  const { scan, loading: scanning, refresh: rescan } = useStorageScan();
   const [selected, setSelected] = useState<Record<string, boolean>>({});
   const [pendingRemove, setPendingRemove] = useState<LibraryModel[] | null>(null);
 
@@ -58,6 +57,8 @@ export function StoragePage() {
         .sort((a, b) => (b.model.size_bytes ?? 0) - (a.model.size_bytes ?? 0)),
     [models],
   );
+
+  const { scan, loading: scanning, refresh: rescan } = useStorageScan(rows.map((r) => r.model.id).sort().join());
 
   const totalBytes = rows.reduce((sum, r) => sum + (r.model.size_bytes ?? 0), 0);
   const staleRows = rows.filter((r) => r.stale);
@@ -105,7 +106,7 @@ export function StoragePage() {
       <div className="stat-strip" aria-label="Storage summary">
         <div>
           <span className="stat-k">On disk</span>
-          <span className="stat-v">{sized(totalBytes)}</span>
+          <span className="stat-v">{sized(onDisk(totalBytes, scan))}</span>
           <span className="stat-sub">{rows.length} installed {rows.length === 1 ? "model" : "models"}</span>
         </div>
         <div>
@@ -128,7 +129,7 @@ export function StoragePage() {
       <section className="flex flex-col gap-2.5">
         <div className="flex flex-wrap items-baseline gap-2.5">
           <h2 className="text-[15px] font-semibold tracking-tight">Disk map</h2>
-          <span className="text-xs text-fg-muted">by model family</span>
+          <span className="text-xs text-fg-muted">by model family{scan?.dedup_savings_bytes ? ", shared files counted for each model" : ""}</span>
         </div>
         {diskMap.length > 0 ? (
           <SegmentedBar segments={diskMap} height={6} legend />
@@ -276,7 +277,7 @@ export function StoragePage() {
           pendingRemove
               ? `${pendingRemove.map((m) => m.name).join(", ")} will be deleted from Ollama. Their model sizes total ${formatBytes(
                 pendingRemove.reduce((sum, m) => sum + (m.size_bytes ?? 0), 0),
-              )}; shared layers may reduce the space freed. You can download these models again.`
+              )}; shared layers may reduce the space freed. You can download them again, or create them again if they are copies you made.`
             : ""
         }
         confirmLabel="Remove"

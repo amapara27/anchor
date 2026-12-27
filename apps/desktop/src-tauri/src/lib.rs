@@ -281,6 +281,13 @@ fn cancel_download(app: AppHandle, id: String) {
     }
 }
 
+/// Makes a copy of a model that loads with a larger context, for other apps.
+#[tauri::command]
+async fn create_context_copy(app: AppHandle, from: String, name: String, num_ctx: u32) -> Result<anchor_hub::ContextCopy, String> {
+    ensure_server(&app).await?;
+    registry(&app)?.create_context_copy(&from, &name, num_ctx).await.map_err(|e| e.to_string())
+}
+
 /// Compares two models against one prompt, streaming progress, tokens, and final
 /// results+stats back over `on_event`. Runs the models sequentially (each evicts
 /// its weights on finish) so they don't have to fit in RAM at once; the frontend
@@ -1042,6 +1049,7 @@ pub fn run() {
             check_tools,
             stop_tool_check,
             saved_tool_check,
+            create_context_copy,
             run_chat,
             stop_chat,
             rewind_to_prompt,

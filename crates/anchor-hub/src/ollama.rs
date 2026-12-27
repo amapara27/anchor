@@ -682,6 +682,67 @@ async fn send_cancellable(
 pub(crate) static NEVER_CANCEL: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// What asking for a larger-context copy came to.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct ContextCopy {
+    /// False when the name was already taken, so nothing was changed.
+    pub created: bool,
+    /// The `num_ctx` set on the model under that name.
+    pub num_ctx: Option<u64>,
+}
+
+/// Creates `name` as `from` with `num_ctx` set; the two share weight files. An
+/// existing `name` is reported, never overwritten.
+pub async fn create_context_copy(host: &str, from: &str, name: &str, num_ctx: u32) -> Result<ContextCopy> {
+    if !(2048..=131072).contains(&num_ctx) {
+        return Err(Error::Ollama("Choose a context from 2048 to 131072".into()));
+    }
+    // Ollama ignores case in names and reads a missing tag as `latest`.
+    let full = |id: &str| {
+        let id = id.to_ascii_lowercase();
+        if id.rsplit('/').next().is_some_and(|last| last.contains(':')) { id } else { id + ":latest" }
+    };
+    if full(name) == full(from) {
+        return Err(Error::Ollama("The copy needs a different name from the original".into()));
+    }
+    if is_cloud_name(name) {
+        return Err(reject_cloud());
+    }
+    require_local_model(host, from, &NEVER_CANCEL).await?;
+    // Every tag, cloud ones included: any of them would be overwritten.
+    let resp = request_client()?.get(format!("{host}/api/tags")).send().await?;
+    let tags: TagsResponse = checked(resp).await?.json().await?;
+    if let Some(taken) = tags.models.iter().find(|m| full(&m.name) == full(name)) {
+        let resp = request_client()?.post(format!("{host}/api/show"))
+            .json(&serde_json::json!({ "name": taken.name })).send().await?;
+        let show: ShowResponse = checked(resp).await?.json().await?;
+        let num_ctx = show.parameters.as_deref().and_then(|p| parameter_u64(p, "num_ctx"));
+        return Ok(ContextCopy { created: false, num_ctx });
+    }
+    let client = client_builder()
+        .connect_timeout(PULL_CONNECT_TIMEOUT)
+        .read_timeout(PULL_READ_TIMEOUT)
+        .build()?;
+    let body = serde_json::json!({ "model": name, "from": from, "parameters": { "num_ctx": num_ctx } });
+    let resp = checked(client.post(format!("{host}/api/create")).json(&body).send().await?).await?;
+    let mut finished = false;
+    for_each_ndjson_line(resp.bytes_stream(), MAX_PULL_LINE_BYTES, &NEVER_CANCEL, |line| {
+        // Same frames as a pull, errors included.
+        if let Ok(event) = serde_json::from_slice::<PullProgress>(line) {
+            if let Some(error) = event.error {
+                return Err(Error::Ollama(error));
+            }
+            finished |= event.status == "success";
+        }
+        Ok(())
+    })
+    .await?;
+    if !finished {
+        return Err(Error::Ollama("Ollama stopped before the copy was created. Try again.".into()));
+    }
+    Ok(ContextCopy { created: true, num_ctx: Some(num_ctx.into()) })
+}
+
 /// Pulls a model, invoking `on_progress` for each streamed NDJSON event.
 /// Streams a model pull, reporting progress and stopping early if `cancel` is set.
 ///

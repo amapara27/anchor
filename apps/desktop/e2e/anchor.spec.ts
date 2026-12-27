@@ -101,6 +101,11 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             }return;
           }
           case 'stop_comparison':state.compareStop=true;return;
+          case 'create_context_copy': {
+            await sleep(400);if(args.from===options.noTools) throw 'ollama error: unsupported architecture';
+            const taken=state.models.find((m:any)=>m.id===args.name); if(taken) return {created:false,num_ctx:taken.num_ctx??null};
+            state.models.push({...state.models.find((m:any)=>m.id===args.from),id:args.name,name:args.name,num_ctx:args.numCtx});return {created:true,num_ctx:args.numCtx};
+          }
           case 'saved_tool_check': return structuredClone(state.toolChecks?.[args.model] ?? null);
           case 'stop_tool_check':state.toolStop=true;return;
           case 'check_tools': {
@@ -167,7 +172,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             emit(args.onEvent,{kind:'done',runs});return runs;
           }
           case 'stop_benchmark':state.benchStop=true;return;
-          case 'scan_storage':return {root:'/test/models',blobs_bytes:3*1024**3,manifests_bytes:100,orphaned_bytes:0,dedup_savings_bytes:0,orphaned_blobs:[],unreadable_manifests:0};
+          case 'scan_storage':return {root:'/test/models',blobs_bytes:3*1024**3,manifests_bytes:100,orphaned_bytes:0,dedup_savings_bytes:state.models.filter((m:any)=>m.num_ctx).reduce((n:number,m:any)=>n+m.size_bytes,0),orphaned_blobs:[],unreadable_manifests:0};
           case 'unload_model': return;
           case 'plugin:updater|check': if(options.updateCheckFails)throw 'fixture endpoint unavailable';return options.availableUpdate?{rid:42,currentVersion:'1.0.0',version:'1.0.1',body:'Fixture update',rawJson:{minimum_system_version:'15.0'}}:null;
           case 'os_supports': return args.minimum==='15.0'&&!options.updateNeedsMacos;
@@ -1106,5 +1111,49 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await section.getByRole('button',{name:'Check tool calls',exact:true}).click();
     await expect(section.getByRole('alert')).toContainText("can't be given tools");
     await expect(section.getByRole('table')).toHaveCount(0);
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('one click makes a larger-context copy that shares weights and is never overwritten at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    // The narrow run is a Mac too small for the model; noTools also marks the model the fixture refuses to copy.
+    await boot(page,{noTools:catalog[1].id,...(width===800?{hardware:{memory_bytes:2*1024**3,gpu_memory_limit_bytes:null}}:{})});
+    const total=page.locator('main:visible').getByText('On disk').first().locator('..');
+    await expect(total).toContainText('3.0 GiB');
+    await page.getByLabel('Fit context').selectOption('32768');
+    const inspector=page.getByRole('region',{name:'Model inspector'});
+    const open=async(name:string)=>{await page.getByRole('button',{name:'Inspect '+name,exact:true}).click();await inspector.getByText('Use from other apps',{exact:true}).click();};
+    const group=inspector.getByRole('group',{name:'Larger context copy'});
+    const copy=catalog[0].id+'-32k';
+    await open(catalog[0].name);
+    await expect(group.getByText(/won't fit/)).toHaveCount(width===800?1:0);
+    await group.getByRole('button',{name:'Create '+copy,exact:true}).click();
+    await expect(group.getByRole('button',{name:'Creating…'})).toBeDisabled();
+    await expect(group.getByRole('status')).toHaveText("Created. It shares "+catalog[0].id+"'s weights, so it takes almost no extra disk space.");
+    await expect(group).toContainText(copy);
+    await expect(group.getByRole('button',{name:'Copy',exact:true})).toBeVisible();
+    await expect(inspector).toContainText('ollama create '+copy);
+    expect(await page.evaluate(()=>(window as any).__e2e.calls.find((c:any)=>c.cmd==='create_context_copy').args)).toEqual({from:catalog[0].id,name:copy,numCtx:32768});
+    await expect(page.getByRole('button',{name:'Inspect '+copy,exact:true})).toBeVisible();
+    await expect(total).toContainText('3.0 GiB');
+    expect(await group.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await group.screenshot({path:test.info().outputPath('context-copy-'+width+'-'+theme+'.png')});
+    await page.screenshot({path:test.info().outputPath('context-copy-page-'+width+'-'+theme+'.png')});
+
+    // Asking again for a taken name changes nothing, and is only ready when the context matches.
+    await open(catalog[1].name);await open(catalog[0].name);
+    await group.getByRole('button',{name:'Create '+copy,exact:true}).click();
+    await expect(group.getByRole('status')).toContainText('already exists with 32K of context, so it is ready');
+    await page.evaluate(id=>{(window as any).__e2e.models.find((m:any)=>m.id===id).num_ctx=8192;},copy);
+    await open(catalog[1].name);await open(catalog[0].name);
+    await group.getByRole('button',{name:'Create '+copy,exact:true}).click();
+    await expect(group.getByRole('status')).toContainText('already exists with 8K of context. Nothing was changed.');
+    await expect(group.getByRole('button',{name:'Copy',exact:true})).toHaveCount(0);
+
+    await open(catalog[1].name);
+    await group.getByRole('button',{name:'Create '+catalog[1].id+'-32k',exact:true}).click();
+    await expect(group.getByRole('alert')).toContainText('unsupported architecture');
   });
 }

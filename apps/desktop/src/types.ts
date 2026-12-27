@@ -692,3 +692,10 @@ export interface ToolCheckProgress {
   done: number;
   total: number;
 }
+
+/** Result of asking for a larger-context copy of a model. */
+export interface ContextCopy {
+  /** False when the name was already taken, so nothing was changed. */
+  created: boolean;
+  num_ctx: number | null;
+}

@@ -8,6 +8,7 @@ import { hardwareHint } from "../lib/hint";
 import { DEFAULT_CONTEXT } from "../lib/fit";
 import { FIT_CONTEXTS, setFitContext, useFitContext } from "../lib/useFitContext";
 import { refreshMeasurements, useMeasurements } from "../lib/useMeasurements";
+import { onDisk, useStorageScan } from "../lib/useStorageScan";
 import { useServerStatus } from "../lib/useServerStatus";
 import { ModelDetailAside } from "./ModelDetailAside";
 import { SuggestedModels } from "./SuggestedModels";
@@ -69,6 +70,7 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
   useEffect(() => { setTab(initialTab); if (initialTab === "compare") setCompared(true); if (initialTab === "browse") setFindMode("browse"); }, [initialTab]);
   useEffect(() => { if (openModel) { setTab("installed"); setSelected(models.find(m => m.id === openModel.id) ?? null); } }, [openModel, models]);
   const installed = models.filter(m => m.status === "installed");
+  const {scan} = useStorageScan(installed.map(m => m.id).sort().join());
   const select = (id: string) => {
     selectionTrigger.current = document.activeElement as HTMLElement;
     setSelected(models.find(m => m.id === id) ?? null);
@@ -90,7 +92,7 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
     <div className="tool-page">
       <PageHeader title={tab === "compare" ? "Compare" : "Models"}
         meta={tab !== "compare" && <>
-          <Meta k="On disk">{formatBytes(installed.reduce((sum,m) => sum + (m.size_bytes ?? 0),0))}</Meta>
+          <Meta k="On disk">{formatBytes(onDisk(installed.reduce((sum,m) => sum + (m.size_bytes ?? 0),0), scan))}</Meta>
           <Meta k="Machine">{profile?.chip ?? "Your Mac"}{profile?.memory_bytes ? " · " + formatBytes(profile.memory_bytes) : ""}</Meta>
         </>}
         actions={<>
@@ -139,7 +141,7 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
           onOpenInChat={context => onTry(active.id, context).catch(e=>{setActionError(String(e));})} onBenchmark={() => onBenchmark(active.id)} />
       </section>}
       </div>
-      <ConfirmDialog open={pendingRemove} title="Remove model?" body={"Remove " + (active?.name ?? "model") + " from disk? You can download it again."} confirmLabel="Remove" onCancel={() => setPendingRemove(false)} onConfirm={() => {
+      <ConfirmDialog open={pendingRemove} title="Remove model?" body={"Remove " + (active?.name ?? "model") + " from disk? You can download it again, or create it again if it is a copy you made."} confirmLabel="Remove" onCancel={() => setPendingRemove(false)} onConfirm={() => {
         setPendingRemove(false); if(active) void removeModel(active.id).then(()=>setSelected(null)).catch(e=>setActionError(String(e)));
       }} />
     </div>

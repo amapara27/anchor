@@ -4,13 +4,13 @@ import type { StorageScan } from "../types";
 
 /**
  * Ollama's on-disk model store: dedupe savings and orphaned blobs. Fetched
- * once on mount; `refresh` re-walks the store (the "Rescan disk" button). A
+ * on mount and when `installed` changes; `refresh` re-walks the store (the "Rescan disk" button). A
  * full scan isn't something to poll on an interval like residency/status.
  *
  * `scan` is `null` before the first load or when the store doesn't exist yet
  * (nothing pulled).
  */
-export function useStorageScan() {
+export function useStorageScan(installed = "") {
   const [scan, setScan] = useState<StorageScan | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -26,9 +26,15 @@ export function useStorageScan() {
       .finally(() => setLoading(false));
   }, []);
 
+  // Rescans when the installed models change, so shared-file figures keep up.
   useEffect(() => {
     refresh();
-  }, [refresh]);
+  }, [refresh, installed]);
 
   return { scan, loading, error, refresh };
+}
+
+/** Disk used by these model sizes, counting files that several models share once. */
+export function onDisk(sizes: number, scan: StorageScan | null) {
+  return Math.max(0, sizes - (scan?.dedup_savings_bytes ?? 0));
 }

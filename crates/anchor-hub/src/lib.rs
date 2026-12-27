@@ -29,7 +29,7 @@ pub use bench::{BenchProgress, RepeatsMode, Scenario, CATALOG, SUITE_ID, SUITE_V
 pub use db::{Conversation, Preset, StoredMessage, DEFAULT_PRESET_ID};
 pub use chat::ChatEvent;
 pub use tool_check::{ToolCheck, ToolCheckProgress};
-pub use ollama::{ChatMessage, ChatRequest, GenerateRequest, GenerationStats, PullProgress};
+pub use ollama::{ChatMessage, ChatRequest, ContextCopy, GenerateRequest, GenerationStats, PullProgress};
 
 use serde::Serialize;
 
@@ -364,6 +364,11 @@ impl Registry {
         F: FnMut(PullProgress) + Send,
     {
         ollama::pull(&self.host, id, cancel, on_progress).await
+    }
+
+    /// Makes `name`, a copy of `from` that loads with `num_ctx`. See [`ollama::create_context_copy`].
+    pub async fn create_context_copy(&self, from: &str, name: &str, num_ctx: u32) -> Result<ContextCopy> {
+        ollama::create_context_copy(&self.host, from, name, num_ctx).await
     }
 
     /// Removes a model from Ollama and drops it from the cache.
