@@ -10,6 +10,7 @@ import { SegmentedBar } from "./ui/SegmentedBar";
 import { CodeBlock } from "./ui/CodeBlock";
 import { ToolCheckSection } from "./ToolCheckSection";
 import { ContextCopySection } from "./ContextCopySection";
+import { PromptWaitSection } from "./PromptWaitSection";
 import { GhostButton, PrimaryButton } from "./PageHeader";
 import { DownloadProgressBar } from "./DownloadProgressBar";
 import { ChevronRightIcon, TrashIcon, XIcon } from "./icons";
@@ -93,6 +94,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
       <div className={fact}><dt className="text-fg-muted">Publisher</dt><dd className="text-[12px]">{model.spec.publisher}</dd></div>
     </dl>
     {installed && <ToolCheckSection model={model.id} />}
+    {installed && <PromptWaitSection model={hintModel} hardware={hardware} ollamaVersion={ollamaVersion} />}
     <QuantTable model={model} context={fitCtx} hardware={hardware} onSelect={onSelectTag} />
     <details className="group border-t border-hair pt-3">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-fg-muted transition-colors hover:text-fg [&::-webkit-details-marker]:hidden"><ChevronRightIcon className="size-3.5 transition-transform group-open:rotate-90" />Memory breakdown & model details</summary>

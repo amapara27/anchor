@@ -699,3 +699,24 @@ export interface ContextCopy {
   created: boolean;
   num_ctx: number | null;
 }
+
+/** The waits at one context size. Mirrors `PromptWaitSize` in `anchor-hub`'s `prompt_wait.rs`. */
+export interface PromptWaitSize {
+  num_ctx: number;
+  prompt_tokens: number;
+  first_ms: number;
+  next_ms: number;
+  /** Null when this Ollama version doesn't report it. */
+  next_reused_tokens: number | null;
+}
+
+/** Mirrors `PromptWait` in the same file. */
+export interface PromptWait {
+  model: string;
+  digest: string;
+  ollama_version: string | null;
+  finished_ms: number;
+  sizes: PromptWaitSize[];
+  /** Why each size without a result has none. */
+  failed: string[];
+}

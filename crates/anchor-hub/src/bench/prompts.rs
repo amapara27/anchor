@@ -218,7 +218,7 @@ const _: () = assert!(BALANCED_TASK.len() >= 896 * CHARS_PER_TOKEN && CODEGEN_TA
 
 /// Neutral filler. Deliberately dull and self-contained: it pads a prompt to a
 /// target length without steering the model toward a longer or shorter answer.
-const FILLER: &str = "The history of the printing press begins with the observation that movable \
+pub(crate) const FILLER: &str = "The history of the printing press begins with the observation that movable \
     type could reproduce a page far faster than a scribe copying it by hand, and that a single set \
     of cast letters could be rearranged indefinitely rather than carved anew for every new text. ";
 

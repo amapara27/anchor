@@ -20,6 +20,7 @@ pub mod db;
 pub mod gguf;
 pub mod library;
 pub mod ollama;
+pub mod prompt_wait;
 pub mod server;
 pub mod status;
 pub mod storage;
@@ -28,6 +29,7 @@ pub mod tool_check;
 pub use bench::{BenchProgress, RepeatsMode, Scenario, CATALOG, SUITE_ID, SUITE_VERSION};
 pub use db::{Conversation, Preset, StoredMessage, DEFAULT_PRESET_ID};
 pub use chat::ChatEvent;
+pub use prompt_wait::{PromptWait, PromptWaitSize};
 pub use tool_check::{ToolCheck, ToolCheckProgress};
 pub use ollama::{ChatMessage, ChatRequest, ContextCopy, GenerateRequest, GenerationStats, PullProgress};
 

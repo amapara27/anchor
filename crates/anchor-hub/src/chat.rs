@@ -101,6 +101,7 @@ impl Registry {
             num_ctx: preset.as_ref().and_then(|p| p.num_ctx),
             temperature: preset.as_ref().and_then(|p| p.temperature),
             top_p: preset.as_ref().and_then(|p| p.top_p),
+            num_predict: None,
         };
         if !crate::status::running(self)
             .await

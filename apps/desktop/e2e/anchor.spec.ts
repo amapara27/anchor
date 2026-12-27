@@ -118,6 +118,16 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             Object.assign(answers[45],{outcome:'wrong',prompt:'Who won the FIFA World Cup 2010?',reason:'Called stock_ticker, but no tool fits this request',calls:[{name:'stock_ticker',arguments:{company_name:'FIFA',ticker_symbol:'FIFA',exchange:'NYSE'}}]});
             state.toolChecks={...state.toolChecks,[args.model]:{model:args.model,digest:'build',question_set:'test',ollama_version:state.version,finished_ms:Date.now(),answers}};return;
           }
+          case 'stop_prompt_wait':state.waitStop=true;return;
+          case 'measure_prompt_wait': {
+            state.waitStop=false;
+            for(const size of args.sizes) {emit(args.onEvent,size);for(let i=0;i<40;i++){if(state.waitStop)return null;await sleep(10);}}
+            // The second model rereads the chat, fails its larger size and was measured on an older Ollama.
+            const rough=args.model===catalog[1].id;
+            const sizes=args.sizes.map((n:number)=>({num_ctx:n,prompt_tokens:Math.round(n*0.8),first_ms:n*1.1,next_ms:rough?n*1.1:420,next_reused_tokens:rough?4:Math.round(n*0.79)}));
+            return {model:args.model,digest:'build',ollama_version:rough?'0.11':state.version,finished_ms:Date.now(),
+              sizes:rough?sizes.slice(0,1):sizes,failed:rough?["16K: Ollama reused 500 tokens from an earlier prompt, so this isn't a first time. Measure again."]:[]};
+          }
           case 'bench_runs_for_model': return state.runs.filter((r:any)=>current(r)&&(!args.model||r.model_name===args.model));
           case 'bench_history': return state.runs;
           case 'bench_sessions': return state.sessions;
@@ -1155,5 +1165,55 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await open(catalog[1].name);
     await group.getByRole('button',{name:'Create '+catalog[1].id+'-32k',exact:true}).click();
     await expect(group.getByRole('alert')).toContainText('unsupported architecture');
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('long prompts are measured at the sizes that fit, with Stop and navigation at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,{installed:[{size_bytes:10*1024**3,arch:llamaArch},{context_tokens:16384,arch:llamaArch}]});
+    const inspect=(i:number)=>page.getByRole('button',{name:'Inspect '+catalog[i].name,exact:true}).click();
+    const asked=()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='measure_prompt_wait').map((c:any)=>c.args.sizes));
+    await inspect(0);
+    const section=page.getByRole('region',{name:'Model inspector'}).getByRole('region',{name:'Long prompts'});
+    await expect(section).toContainText('at 4K, 16K.');
+    await expect(section).toContainText('Left out, not enough GPU memory: 32K.');
+    await section.getByRole('button',{name:'Measure wait',exact:true}).click();
+    await expect(section).toContainText('Measuring 4K');
+    await expect(section).toContainText('Measuring 16K');
+    await section.getByRole('button',{name:'Stop',exact:true}).click();
+    await expect(section.getByRole('button',{name:'Measure wait',exact:true})).toBeEnabled();
+    await expect(section.getByRole('table')).toHaveCount(0);
+
+    await section.getByRole('button',{name:'Measure wait',exact:true}).click();
+    await nav(page,'Settings').click();
+    const activity=page.getByRole('status',{name:'Activity'});
+    await expect(activity).toContainText('Measuring long prompts on '+catalog[0].id);
+    await expect(activity.getByRole('button',{name:'Stop measuring',exact:true})).toBeVisible();
+    await expect(activity).toHaveCount(0);
+    await nav(page,'Explore').click();
+    expect(await asked()).toEqual([[4096,16384],[4096,16384]]);
+    await expect(section.getByRole('row',{name:'4K 3,277 4.5 s 0.4 s'})).toBeVisible();
+    await expect(section.getByRole('row',{name:'16K 13,107 18.0 s 0.4 s'})).toBeVisible();
+    await expect(section).toContainText('For this Mac, this build and Ollama 0.12.');
+    await expect(section).not.toContainText('measure again');
+    await expect(section).not.toContainText('reused little');
+    expect(await section.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await section.screenshot({path:test.info().outputPath('prompt-wait-'+width+'-'+theme+'.png')});
+    await page.screenshot({path:test.info().outputPath('prompt-wait-page-'+width+'-'+theme+'.png')});
+
+    // Sizes over the model's own limit aren't offered, and one failed size keeps the other.
+    await inspect(1);
+    await expect(section).toContainText('at 4K, 16K.');
+    await expect(section).not.toContainText('32K');
+    await section.getByRole('button',{name:'Measure wait',exact:true}).click();
+    await expect(section.getByRole('row',{name:'4K 3,277 4.5 s 4.5 s'})).toBeVisible();
+    await expect(section.getByRole('row')).toHaveCount(2);
+    await expect(section.getByRole('alert')).toContainText('16K: Ollama reused 500 tokens');
+    await expect(section).toContainText('At 4K the next turn reused little of the earlier text');
+    await expect(section).toContainText('Ollama is now 0.12, so measure again.');
+    expect(await section.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await section.screenshot({path:test.info().outputPath('prompt-wait-failed-'+width+'-'+theme+'.png')});
   });
 }

@@ -452,7 +452,7 @@ async fn measurements_survive_http_streaming_persistence_and_legacy_migration() 
     fixture.mode.store(0, Ordering::Relaxed);
     let (_, stats) = ollama::generate(&fixture.host,&GenerateRequest::for_comparison("fixture:latest","compare"),&cancel, |_|{}).await.unwrap();
     assert!(stats.ttft_ms.unwrap() >= 70.0); assert_eq!(stats.prompt_eval_cached_count, Some(0), "freshly loaded");
-    let chat = anchor_hub::ChatRequest {model:"fixture:latest".into(),messages:vec![anchor_hub::ChatMessage {role:"user".into(),content:"check timing".into()}],keep_alive_secs:60,think:None,num_ctx:Some(4096),temperature:None,top_p:None};
+    let chat = anchor_hub::ChatRequest {model:"fixture:latest".into(),messages:vec![anchor_hub::ChatMessage {role:"user".into(),content:"check timing".into()}],keep_alive_secs:60,think:None,num_ctx:Some(4096),temperature:None,top_p:None,num_predict:None};
     let (_, _, stats) = ollama::chat(&fixture.host,&chat,&cancel, |_,_|{}).await.unwrap();
     assert!(stats.ttft_ms.unwrap() >= 70.0); assert_eq!(stats.prompt_eval_cached_count, Some(0), "freshly loaded");
     fixture.mode.store(1, Ordering::Relaxed);
@@ -622,15 +622,27 @@ async fn answers_under_64_tokens_keep_ttft_but_get_no_decode_rate() {
     }
 }
 
-/// Ollama for the tool-call check: every answer is right except the ones listed in `replies`.
+/// Ollama for the tool-call check (every answer is right except the ones listed in `replies`) and for long prompts.
 struct ToolServer { host: String, digest: Arc<Mutex<&'static str>>, requests: Arc<Mutex<Vec<Value>>>, stopped: Arc<AtomicBool>, worker: Option<std::thread::JoinHandle<()>> }
 impl ToolServer {
     fn start(tools: bool, delay: Duration, replies: Vec<(&'static str, Value)>) -> Self {
+        let questions: Vec<Value> = serde_json::from_str(include_str!("../assets/bfcl/questions.json")).unwrap();
+        Self::serve(tools, move |body| {
+            std::thread::sleep(delay);
+            let q = questions.iter().find(|q| q["prompt"] == body["messages"][0]["content"] && q["tools"] == body["tools"]).unwrap();
+            let calls = replies.iter().find(|(id, _)| q["id"] == *id).map_or_else(|| match q.get("expected") {
+                None => json!([]),
+                Some(e) => json!([{"function":{"name":e["name"],"arguments":e["arguments"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v[0].clone())).collect::<serde_json::Map<_, _>>()}}]),
+            }, |(_, calls)| calls.clone());
+            json!({"message":{"role":"assistant","content":"Fixture text","tool_calls":calls},"done":true,"done_reason":"stop"})
+        })
+    }
+    /// Answers each chat request with `chat`, and records requests, loads and unloads in order.
+    fn serve(tools: bool, chat: impl Fn(&Value) -> Value + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let host = format!("http://{}", listener.local_addr().unwrap());
         let (digest, requests, stopped) = (Arc::new(Mutex::new("build-1")), Arc::new(Mutex::new(Vec::new())), Arc::new(AtomicBool::new(false)));
-        let questions: Vec<Value> = serde_json::from_str(include_str!("../assets/bfcl/questions.json")).unwrap();
         let (build, seen, stop) = (digest.clone(), requests.clone(), stopped.clone());
         let worker = std::thread::spawn(move || while !stop.load(Ordering::Relaxed) {
             let Ok((mut stream, _)) = listener.accept() else { std::thread::sleep(Duration::from_millis(1)); continue };
@@ -648,16 +660,14 @@ impl ToolServer {
                 "/api/tags" => json!({"models":[{"name":"fixture:latest","digest":*build.lock().unwrap(),"size":1,"details":{}}]}),
                 "/api/version" => json!({"version":"e2e"}),
                 "/api/show" => json!({"model_info":{},"capabilities":if tools {vec!["completion","tools"]} else {vec!["completion"]}}),
-                "/api/generate" => { seen.lock().unwrap().push(json!("unload")); json!({"done":true}) }
+                "/api/generate" => {
+                    seen.lock().unwrap().push(if body["keep_alive"] == 0 { json!("unload") } else { json!(format!("load {}", body["options"]["num_ctx"])) });
+                    json!({"done":true})
+                }
                 "/api/chat" => {
-                    std::thread::sleep(delay);
-                    let q = questions.iter().find(|q| q["prompt"] == body["messages"][0]["content"] && q["tools"] == body["tools"]).unwrap();
-                    let calls = replies.iter().find(|(id, _)| q["id"] == *id).map_or_else(|| match q.get("expected") {
-                        None => json!([]),
-                        Some(e) => json!([{"function":{"name":e["name"],"arguments":e["arguments"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v[0].clone())).collect::<serde_json::Map<_, _>>()}}]),
-                    }, |(_, calls)| calls.clone());
+                    let reply = chat(&body);
                     seen.lock().unwrap().push(body);
-                    json!({"message":{"role":"assistant","content":"Fixture text","tool_calls":calls},"done":true,"done_reason":"stop"})
+                    reply
                 }
                 _ => Value::Null,
             }.to_string();
@@ -792,4 +802,71 @@ async fn context_copy_is_created_once_and_never_overwrites() {
         assert!(error.contains(message), "{name}: {error}");
     }
     let _ = std::fs::remove_file(db);
+}
+
+#[tokio::test]
+async fn prompt_wait_times_new_and_continued_text_and_drops_sizes_it_cannot_trust() {
+    // One token a word plus 10 for the template, and 0.1 ms for every token read.
+    let server = ToolServer::serve(true, |body| {
+        let ctx = body["options"]["num_ctx"].as_u64().unwrap();
+        let messages = body["messages"].as_array().unwrap();
+        let words = messages.iter().map(|m| m["content"].as_str().unwrap().split_whitespace().count() as u64).sum::<u64>();
+        let total = if ctx == 32768 { ctx } else { words + 10 };
+        let cached = match (ctx, messages.len()) { (4096, 3) => total - 20, (16384, 1) => 500, _ => 4 };
+        std::thread::sleep(Duration::from_micros((total - cached) * 100));
+        json!({"message":{"role":"assistant","content":"They are about printing."},"done":true,"done_reason":"length","prompt_eval_count":total,"prompt_eval_cached_count":cached})
+    });
+    let db = std::env::temp_dir().join(format!("anchor-wait-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
+    let registry = Registry::open_with_host(db.clone(), server.host.clone()).unwrap();
+    let cancel = AtomicBool::new(false);
+    let mut started = Vec::new();
+    let wait = registry.measure_prompt_wait("fixture:latest", &[4096, 8192, 16384, 32768], &cancel, |size| started.push(size)).await.unwrap().unwrap();
+    assert_eq!(started, [4096, 8192, 16384, 32768]);
+    assert_eq!((wait.digest.as_str(), wait.ollama_version.as_deref()), ("build-1", Some("e2e")));
+
+    // A text cut short or partly cached is no first time; the sizes that worked are kept.
+    assert_eq!(wait.sizes.iter().map(|s| s.num_ctx).collect::<Vec<_>>(), [4096, 8192]);
+    assert_eq!(wait.failed.len(), 2, "{:?}", wait.failed);
+    assert!(wait.failed[0].starts_with("16K: Ollama reused 500 tokens"), "{}", wait.failed[0]);
+    assert!(wait.failed[1].starts_with("32K: Ollama cut the prompt to 32768 tokens"), "{}", wait.failed[1]);
+
+    let requests = server.requests.lock().unwrap().clone();
+    let order: Vec<_> = requests.iter().map(|r| r.as_str().unwrap_or("chat")).collect();
+    assert_eq!(order, ["unload", "load 4096", "chat", "chat", "unload", "load 8192", "chat", "chat", "unload", "load 16384", "chat", "unload", "load 32768", "chat", "unload"]);
+    let chats: Vec<_> = requests.iter().filter(|r| r.is_object()).collect();
+    for r in &chats {
+        assert_eq!(r["options"], json!({"num_ctx":r["options"]["num_ctx"],"temperature":0.0,"num_predict":16}));
+        assert_eq!((&r["think"], &r["stream"]), (&json!(false), &json!(true)));
+    }
+    let words = |r: &Value| r["messages"][0]["content"].as_str().unwrap().split_whitespace().count() as u64;
+    let openings: HashSet<_> = [0, 2, 4, 5].iter().map(|i| chats[*i]["messages"][0]["content"].as_str().unwrap().lines().next().unwrap()).collect();
+    assert_eq!(openings.len(), 4, "every prompt opens differently");
+    assert_eq!(chats[1]["messages"][0], chats[0]["messages"][0], "the next turn continues the same chat");
+    assert_eq!(chats[1]["messages"][1], json!({"role":"assistant","content":"They are about printing."}));
+
+    let (small, unreused) = (&wait.sizes[0], &wait.sizes[1]);
+    assert_eq!(small.prompt_tokens, words(chats[0]) + 10, "the engine's count, not an estimate");
+    assert!(small.first_ms >= 250.0 && small.next_ms < small.first_ms, "{small:?}");
+    // The next turn adds 11 words and rereads the last 20 tokens.
+    assert_eq!(small.next_reused_tokens, Some(small.prompt_tokens - 9));
+    assert_eq!(unreused.next_reused_tokens, Some(4), "reading it all again is a real result");
+    assert!(unreused.next_ms >= 500.0, "{unreused:?}");
+
+    // With nothing to keep, the reason is the result.
+    let error = registry.measure_prompt_wait("fixture:latest", &[16384], &cancel, |_| {}).await.unwrap_err();
+    assert!(error.to_string().starts_with("16K: Ollama reused 500 tokens"), "{error}");
+
+    // Stop ends a slow answer at once, keeps nothing and frees the model.
+    let slow = ToolServer::serve(true, |_| { std::thread::sleep(Duration::from_millis(1500)); json!({"message":{"content":"Late"},"done":true,"prompt_eval_count":3000}) });
+    let stopping = Registry::open_with_host(db.with_extension("stop.db"), slow.host.clone()).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let trip = stop.clone();
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); trip.store(true, Ordering::Relaxed); });
+    let clock = std::time::Instant::now();
+    assert!(stopping.measure_prompt_wait("fixture:latest", &[4096, 16384], &stop, |_| {}).await.unwrap().is_none());
+    assert!(clock.elapsed() < Duration::from_secs(5));
+    let seen = slow.requests.lock().unwrap().clone();
+    assert_eq!(seen.last(), Some(&json!("unload")));
+    assert!(!seen.contains(&json!("load 16384")), "no further size starts");
+    for path in [db.clone(), db.with_extension("stop.db")] { let _ = std::fs::remove_file(path); }
 }

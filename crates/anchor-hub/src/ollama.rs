@@ -967,6 +967,8 @@ pub struct ChatRequest {
     pub temperature: Option<f32>,
     /// Nucleus-sampling cutoff (`options.top_p`). `None` leaves the default.
     pub top_p: Option<f32>,
+    /// Hard cap on generated tokens (`options.num_predict`). `None` leaves it to Ollama.
+    pub num_predict: Option<u64>,
 }
 
 /// The `message` sub-object of one `/api/chat` frame. Intermediate frames carry
@@ -1045,6 +1047,9 @@ fn chat_body(req: &ChatRequest) -> serde_json::Value {
     }
     if let Some(top_p) = req.top_p {
         options.insert("top_p".into(), top_p.into());
+    }
+    if let Some(num_predict) = req.num_predict {
+        options.insert("num_predict".into(), num_predict.into());
     }
     if !options.is_empty() {
         body["options"] = serde_json::Value::Object(options);

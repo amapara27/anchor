@@ -14,7 +14,7 @@ use anchor_core::{BenchRun, HardwareProfile, HwIdentity, Model, StorageScan};
 use anchor_hub::server::{self, EnsureOutcome};
 use anchor_hub::{
     BenchProgress, ChatEvent, CompareEvent, Conversation, GenerationStats, Preset,
-    PullProgress, Registry, RepeatsMode, StoredMessage, ToolCheck, ToolCheckProgress,
+    PromptWait, PullProgress, Registry, RepeatsMode, StoredMessage, ToolCheck, ToolCheckProgress,
 };
 use anchor_system::Profiler;
 use tauri::ipc::Channel;
@@ -60,6 +60,7 @@ struct ServerState {
     bench_cancel: AtomicBool,
     comparison_cancel: AtomicBool,
     tool_check_cancel: AtomicBool,
+    prompt_wait_cancel: AtomicBool,
     mlx_download: Mutex<Option<std::sync::Arc<AtomicBool>>>,
     work: Mutex<Option<std::fs::File>>,
     loaded: Mutex<std::collections::HashSet<String>>,
@@ -354,6 +355,30 @@ fn stop_tool_check(app: AppHandle) {
 #[tauri::command]
 async fn saved_tool_check(app: AppHandle, model: String) -> Result<Option<ToolCheck>, String> {
     registry(&app)?.saved_tool_check(&model).await.map_err(|e| e.to_string())
+}
+
+/// Measures the wait for a first word at each context size, sending the size as
+/// it starts. `None` when stopped. Serialized behind `compare_lock` like every other run.
+#[tauri::command]
+async fn measure_prompt_wait(app: AppHandle, model: String, sizes: Vec<u32>, on_event: Channel<u32>) -> Result<Option<PromptWait>, String> {
+    let state = app.state::<ServerState>();
+    state.prompt_wait_cancel.store(false, Ordering::Relaxed);
+    ensure_server(&app).await?;
+    let registry = registry(&app)?;
+    let _run = state.compare_lock.lock().await;
+    let _work = state.start_work(&registry)?;
+    state.note_load(&registry, &model).await;
+    registry
+        .measure_prompt_wait(&model, &sizes, &state.prompt_wait_cancel, |num_ctx| {
+            let _ = on_event.send(num_ctx);
+        })
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn stop_prompt_wait(app: AppHandle) {
+    app.state::<ServerState>().prompt_wait_cancel.store(true, Ordering::Relaxed);
 }
 
 /// Streams one assistant turn for a conversation.
@@ -1050,6 +1075,8 @@ pub fn run() {
             stop_tool_check,
             saved_tool_check,
             create_context_copy,
+            measure_prompt_wait,
+            stop_prompt_wait,
             run_chat,
             stop_chat,
             rewind_to_prompt,
@@ -1123,6 +1150,7 @@ fn shut_down(app: &AppHandle) {
     // Ended first, so a run in progress can't load its model again.
     state.bench_cancel.store(true, Ordering::Relaxed);
     state.comparison_cancel.store(true, Ordering::Relaxed);
+    state.prompt_wait_cancel.store(true, Ordering::Relaxed);
     for chat in state.chats.lock().unwrap().values() {
         chat.store(true, Ordering::Relaxed);
     }

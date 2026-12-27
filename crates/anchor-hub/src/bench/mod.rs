@@ -16,6 +16,7 @@ pub mod mlx;
 pub mod mlx_catalog;
 pub mod mlx_suite;
 
+pub(crate) use prompts::FILLER;
 pub use prompts::{RepeatsMode, Scenario, CATALOG, HEADLINE_SCENARIO, SUITE_ID, SUITE_VERSION};
 
 use anchor_core::{BenchRun, BenchSample, BenchSource, EnvTelemetry, HwIdentity};
