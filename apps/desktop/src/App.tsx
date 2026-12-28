@@ -120,7 +120,7 @@ function Workspace() {
       {ruleCheck.running && <span>Checking early rules on {ruleCheck.running} <button onClick={() => stopJob("stop_rule_check")} className="text-accent-text">Stop rules check</button></span>}
       {promptWait.running && <span>Measuring long prompts on {promptWait.running} <button onClick={() => stopJob("stop_prompt_wait")} className="text-accent-text">Stop measuring</button></span>}
       {promptSets.running && <span>Running {promptSets.running}: {progressText(promptSets.progress)} <button onClick={() => stopJob("stop_comparison")} className="text-accent-text">Stop set</button></span>}
-      {readySet && <span>{readySet.set_name} is ready to judge <button onClick={() => { navigate("models", "compare"); judgeReady(); }} className="text-accent-text">Judge it</button> <button onClick={() => setReady(null)} className="text-accent-text">Dismiss</button></span>}
+      {readySet && <span className="flex items-center gap-2">{readySet.set_name} is ready to judge<button onClick={() => { navigate("models", "compare"); judgeReady(); }} className="text-accent-text">Judge it</button><button onClick={() => setReady(null)} className="text-accent-text">Dismiss</button></span>}
       {jobError && <span role="alert">{jobError}<button onClick={()=>setJobError("")}>Dismiss</button></span>}
       {Object.values(downloads).map(d => <span key={d.modelId} className="flex items-center gap-2">{d.modelId}: {d.error ?? d.status}
         {d.status === "downloading" && <button onClick={() => cancelDownload(d.modelId)} className="text-accent-text">Cancel download</button>}
