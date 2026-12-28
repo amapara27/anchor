@@ -12,7 +12,9 @@ export function fitsUpTo(model: LibraryModel, hardware: HardwareProfile | null):
     contextTokens: limit, arch: model.arch, sizeBytes: model.size_bytes }, hardware, n));
   if (hints[0].tier === "unknown") return null;
   const best = sizes[hints.map(h => h.tier === "ok" || h.tier === "tight").lastIndexOf(true)];
-  const text = best == null ? `Doesn't fully fit on the GPU, even at ${formatContext(sizes[0])}.`
-    : `Runs fully on the GPU up to ${best === limit ? `its ${formatContext(best)} limit` : formatContext(best)}.`;
-  return hints[0].fit.kvSource === "estimated" ? `About: ${text[0].toLowerCase()}${text.slice(1)}` : text;
+  const about = hints[0].fit.kvSource === "estimated" ? "about " : "";
+  if (best == null) return `Doesn't fully fit on the GPU, even at ${formatContext(sizes[0])}.`;
+  if (best === limit) return `Runs fully on the GPU up to its ${formatContext(best)} limit.`;
+  // The largest size Anchor checks, on a model that allows more.
+  return `Runs fully on the GPU up to ${about}${formatContext(best)}${best === sizes[sizes.length - 1] ? " or more" : ""}.`;
 }

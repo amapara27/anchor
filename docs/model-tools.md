@@ -26,7 +26,7 @@ The inspector says, under the fit verdict, how large a context the model can use
 
 **How it works.** Anchor runs its [memory estimate](fit-methodology.md) at each context from 2K to 128K, never above the model's own limit. **Fits** and **Tight** both count.
 
-**What to keep in mind.** It is an estimate, not a test load. A line that starts with "About" means the model's details aren't known, so part of the estimate comes from its parameter count. Other apps and loaded models can leave less room.
+**What to keep in mind.** It is an estimate, not a test load. "About 32K" means the model's details aren't known, so part of the estimate comes from its parameter count. Other apps and loaded models can leave less room.
 
 ## Speed and load time
 
