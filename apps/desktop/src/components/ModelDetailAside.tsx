@@ -59,6 +59,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
     {label:"OS reserve", fraction:osReserveGB/availableGB, color:"var(--hair)"},
   ] : [];
   const installed = model.status === "installed";
+  const writes = canChat(model);
   const upTo = fitsUpTo(model, hardware);
   const gpuLimit = hostLocal ? hardware?.gpu_memory_limit_bytes : null;
   const variant = `${model.id}${model.id.includes(":") ? "-" : ":"}${formatContext(fitCtx).toLowerCase()}`;
@@ -78,8 +79,8 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
          {download.status !== "error" && <GhostButton onClick={() => cancelDownload(model.id)} className="self-start">Cancel download</GhostButton>}
        </> :
        installed ? <div className="flex flex-wrap gap-2">
-         {canChat(model) && <PrimaryButton disabled={trying} onClick={() => {setTrying(true); void onOpenInChat(fitCtx).finally(()=>setTrying(false));}}>{trying ? "Opening…" : "Try model"}</PrimaryButton>}
-         <GhostButton onClick={onBenchmark}>Benchmark</GhostButton>
+         {writes && <PrimaryButton disabled={trying} onClick={() => {setTrying(true); void onOpenInChat(fitCtx).finally(()=>setTrying(false));}}>{trying ? "Opening…" : "Try model"}</PrimaryButton>}
+         {writes && <GhostButton onClick={onBenchmark}>Benchmark</GhostButton>}
          <button type="button" onClick={onRemove} aria-label="Remove model" title="Remove model" className="ml-auto flex size-8 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-inset hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"><TrashIcon className="size-4" /></button>
        </div> : <PrimaryButton onClick={onDownload}>Download · {formatBytes(model.spec.download_bytes)}</PrimaryButton>}
     </header>
@@ -98,20 +99,20 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
       <div className={fact}><dt className="text-fg-muted">Parameters</dt><dd className="data text-[12px]">{formatParams(model.spec.params_b)}</dd></div>
       <div className={fact}><dt className="text-fg-muted">Quantization</dt><dd className="data text-[12px]">{model.spec.quant}</dd></div>
       <div className={fact}><dt className="text-fg-muted">{installed ? "On disk" : "Download"}</dt><dd className="data text-[12px]">{formatBytes(model.size_bytes)}</dd></div>
-      <div className={fact}><dt className="text-fg-muted">Decode speed</dt><dd className="flex items-baseline gap-2 text-[12px]">
+      {writes && <div className={fact}><dt className="text-fg-muted">Decode speed</dt><dd className="flex items-baseline gap-2 text-[12px]">
         <span className="data">{hint.tps ? `${hint.tpsLabel} ${hint.tps.source === "measured" ? "measured" : "est."}` : "unknown"}</span>
         {installed && (quick.running === model.id
           ? <><span className="text-fg-muted">Measuring…</span><button onClick={stopQuickMeasure} className="text-accent-text">Stop</button></>
           : <button disabled={quick.running != null} title={quick.running ? "Another measurement is running" : "Run the headline scenario once on this Mac"} onClick={() => startQuickMeasure(model.id)} className="text-accent-text disabled:text-fg-subtle">{measured ? "Re-measure" : "Measure"}</button>)}
-      </dd></div>
+      </dd></div>}
       {measured && <VersionNote run={measured} current={ollamaVersion} />}
       {measured?.load_ms != null && <div className={fact}><dt className="text-fg-muted">Load time</dt><dd className="data text-[12px]">{seconds(measured.load_ms)}</dd></div>}
       {quick.failed?.model === model.id && <p role="alert" className="py-1 text-[12px] text-danger">Measurement failed: {quick.failed.message}</p>}
       <div className={fact}><dt className="text-fg-muted">Publisher</dt><dd className="text-[12px]">{model.spec.publisher}</dd></div>
     </dl>
-    {installed && <ToolCheckSection model={model.id} ollamaVersion={ollamaVersion} />}
-    {installed && <PromptWaitSection model={hintModel} hardware={hardware} ollamaVersion={ollamaVersion} />}
-    {installed && <RuleCheckSection model={hintModel} hardware={hardware} ollamaVersion={ollamaVersion} />}
+    {installed && writes && <ToolCheckSection model={model.id} ollamaVersion={ollamaVersion} />}
+    {installed && writes && <PromptWaitSection model={hintModel} hardware={hardware} ollamaVersion={ollamaVersion} />}
+    {installed && writes && <RuleCheckSection model={hintModel} hardware={hardware} ollamaVersion={ollamaVersion} />}
     <QuantTable model={model} context={fitCtx} hardware={hardware} onSelect={onSelectTag} />
     <details className="group border-t border-hair pt-3">
       <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-fg-muted transition-colors hover:text-fg [&::-webkit-details-marker]:hidden"><ChevronRightIcon className="size-3.5 transition-transform group-open:rotate-90" />Memory breakdown & model details</summary>

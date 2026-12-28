@@ -2386,3 +2386,25 @@ for (const [width,height,theme] of [[1440,900,'light'],[1280,800,'dark']] as con
     await expect(last).toBeInViewport();
   });
 }
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('an embedding model gets no writing speed and no checks at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,{fullCatalog:true,installed:[{},{id:'nomic-embed-text',name:'Nomic Embed Text',size_bytes:274e6}]});
+    const row=page.getByRole('button',{name:'Inspect Nomic Embed Text',exact:true});
+    await expect(row).not.toContainText('tok/s');
+    await expect(row.getByTitle("Embedding model, doesn't write text")).toHaveCount(3);
+    await page.getByRole('button',{name:'Sort by decode speed, fastest first'}).click();
+    await expect(page.getByLabel('Installed model list').getByRole('button',{name:/^Inspect /}).last()).toHaveAccessibleName('Inspect Nomic Embed Text');
+    await page.screenshot({path:test.info().outputPath('embedding-row-'+width+'-'+theme+'.png')});
+    await row.click();
+    const inspector=page.getByRole('region',{name:'Model inspector'});
+    await expect(inspector.getByRole('region',{name:'Memory fit'})).toBeVisible();
+    await expect(inspector.getByRole('button',{name:'Remove model'})).toBeVisible();
+    for(const name of ['Try model','Benchmark']) await expect(inspector.getByRole('button',{name,exact:true})).toHaveCount(0);
+    for(const name of ['Tool calls','Long prompts','Early rules']) await expect(inspector.getByRole('region',{name})).toHaveCount(0);
+    await expect(inspector).not.toContainText('Decode speed');
+    await page.screenshot({path:test.info().outputPath('embedding-inspector-'+width+'-'+theme+'.png')});
+  });
+}

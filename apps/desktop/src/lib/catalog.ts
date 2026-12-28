@@ -5,6 +5,7 @@ const GB = 1024 ** 3;
 
 /** Embedding models turn text into numbers for search; they can't answer. */
 export const canChat = (m: LibraryModel) => !m.spec.capabilities.includes("embedding");
+export const NO_TEXT = "Embedding model, doesn't write text";
 
 /**
  * Joins the backend model catalog against live install state for the UI.
