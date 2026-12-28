@@ -12,7 +12,7 @@ export function CheckRow({ name, value, note, progress, done, disabled, busy, on
   /** Whether there is a result, so the button offers another run. */
   done: boolean;
   disabled?: boolean;
-  /** Another model is being checked. */
+  /** Something else has to finish first. */
   busy?: boolean;
   onStart: () => void; onStop: () => void;
   error?: string | false | null;
@@ -29,7 +29,7 @@ export function CheckRow({ name, value, note, progress, done, disabled, busy, on
       </button>
       {progress != null
         ? <button type="button" onClick={onStop} className="w-10 shrink-0 text-right text-[12px] text-accent-text">Stop</button>
-        : <button type="button" disabled={disabled || busy} title={busy ? "Another model is being checked" : undefined} aria-label={`Check ${name.toLowerCase()}${done ? " again" : ""}`} onClick={onStart}
+        : <button type="button" disabled={disabled || busy} title={busy ? "Available when the current run finishes" : undefined} aria-label={`Check ${name.toLowerCase()}${done ? " again" : ""}`} onClick={onStart}
             className="w-10 shrink-0 text-right text-[12px] text-accent-text disabled:text-fg-subtle">{done ? "Again" : "Check"}</button>}
     </div>
     {error && <p role="alert" className="pb-2.5 text-[12px] text-danger">{error}</p>}

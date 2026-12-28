@@ -24,7 +24,7 @@ import { ChevronRightIcon, TrashIcon, XIcon } from "./icons";
 const GIB = 1024 ** 3;
 
 /** On-demand inspector. Fit is judged at the Models header's context, which Try also uses. */
-export function ModelDetailAside({model, context, measured, ollamaVersion, host, hostLocal, download, hardware, onDownload, onRemove, onOpenInChat, onBenchmark, onSelectTag, onClose}: {
+export function ModelDetailAside({model, context, measured, ollamaVersion, host, hostLocal, download, hardware, onDownload, onRemove, onOpenInChat, onBenchmark, benchmarking, onSelectTag, onClose}: {
   onClose?: () => void;
   model: LibraryModel | null;
   /** The global fit context; capped here at the model's own limit. */
@@ -40,6 +40,8 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
   onRemove: () => void;
   onOpenInChat: (context: number) => Promise<void>;
   onBenchmark: () => void;
+  /** The full suite is running. It shares its Stop with the decode speed check, so that one waits. */
+  benchmarking: boolean;
   onSelectTag: (model: LibraryModel) => void;
 }) {
   const [trying, setTrying] = useState(false);
@@ -99,7 +101,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
     {installed && <InspectorLoadedContext model={model} own={ownContext} hardware={hostLocal ? hardware : null} />}
     {installed && writes && <section aria-label="Checks on this Mac" className="flex flex-col">
       <h3 className="pb-2 text-[13px] font-medium">Checks on this Mac</h3>
-      <CheckRow name="Decode speed" done={!!measured} busy={quick.running != null} progress={quick.running === model.id ? "Measuring…" : null}
+      <CheckRow name="Decode speed" done={!!measured} busy={quick.running != null || benchmarking} progress={quick.running === model.id ? quick.started ? "Measuring…" : "Waiting to start…" : null}
         value={hint.tps ? <><Figure>{hint.tpsLabel}</Figure>{hint.tps.source !== "measured" && " est."}</> : "Not checked"} note={staleRun && "stale"}
         onStart={() => startQuickMeasure(model.id)} onStop={stopQuickMeasure} error={quick.failed?.model === model.id && `Measurement failed: ${quick.failed.message}`}>
         {measured ? <>

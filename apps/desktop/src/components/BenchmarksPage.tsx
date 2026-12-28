@@ -222,7 +222,13 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
           stopping={stopping}
           repeatsMode={repeatsMode}
           setRepeatsMode={setRepeatsMode}
-          onRun={() => modelId && run(modelId, repeatsMode)}
+          onRun={() => {
+            if (!modelId) return;
+            // The default follows the installed list, which can change while this runs.
+            if (runtime === "ollama") setSelected(modelId);
+            mlx.setNotice(null);
+            void run(modelId, repeatsMode);
+          }}
           onStop={stop}
         />
         <LiveRunCard

@@ -817,6 +817,7 @@ test('curated MLX models download, cancel across navigation, retry and become be
   await setup.getByRole('button',{name:'Run suite',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='run_mlx_suite').length)).toBe(1);
   expect(await page.evaluate(()=>(window as any).__e2e.calls.find((c:any)=>c.cmd==='run_mlx_suite').args.modelPath)).toBe('/local/mlx-community--Llama-3.2-1B-Instruct-4bit');
+  await expect(setup).not.toContainText('Run the suite when you’re ready.');
   await expect(setup.getByRole('button',{name:'Run suite',exact:true})).toBeVisible();
   await page.reload();await nav(page,'Benchmark').click();await selectModel(page,'Benchmark runtime','MLX');
   await expect(page.getByRole('combobox',{name:'Benchmark model'})).toContainText('Llama 3.2 1B Instruct · 4-bit');
@@ -2908,4 +2909,42 @@ test('one Escape closes one layer when the Mac web view repeats it',async({page}
 
   await escape();
   await expect(inspector).toHaveCount(0);await expect(row).toBeFocused();
+});
+
+test('a decode speed check waits for a full benchmark instead of sharing its Stop',async({page})=>{
+  await boot(page);
+  const hold=(on:boolean)=>page.evaluate(on=>{(window as any).__e2e.hold=on;},on);
+  await hold(true);
+  await nav(page,'Benchmark').click();
+  await page.getByRole('button',{name:'Run suite',exact:true}).click();
+  await nav(page,'Explore').click();
+  await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
+  const check=page.getByRole('button',{name:'Check decode speed',exact:true});
+  await expect(check).toBeDisabled();
+  await expect(check).toHaveAttribute('title','Available when the current run finishes');
+  await expect(page.getByRole('button',{name:'Check tool calls',exact:true})).toBeEnabled();
+  await hold(false);
+  await expect(page.getByRole('button',{name:'Check decode speed again',exact:true})).toBeEnabled();
+});
+
+test('a benchmark keeps its model when another one is installed meanwhile',async({page})=>{
+  await boot(page);
+  const refresh=async()=>{await nav(page,'Explore').click();await page.getByRole('button',{name:'Refresh installed models'}).click();};
+  const first=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true});
+  await expect(first).toBeVisible();
+  await page.evaluate(()=>{const s=(window as any).__e2e;s.all=s.models;s.models=s.models.slice(1);s.hold=true;});
+  await refresh();
+  await expect(first).toHaveCount(0);
+  await nav(page,'Benchmark').click();
+  const picker=page.getByRole('combobox',{name:'Benchmark model'});
+  await expect(picker).toContainText(catalog[1].name);
+  await page.getByRole('button',{name:'Run suite',exact:true}).click();
+  // The new one comes first in the list.
+  await page.evaluate(()=>{const s=(window as any).__e2e;s.models=s.all;});
+  await refresh();
+  await expect(first).toBeVisible();
+  await nav(page,'Benchmark').click();
+  await expect(picker).toContainText(catalog[1].name);
+  await page.evaluate(()=>{(window as any).__e2e.hold=false;});
+  await expect(page.getByText(/of 9 workloads completed this run/)).toBeVisible();
 });

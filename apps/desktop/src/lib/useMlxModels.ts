@@ -63,5 +63,5 @@ export function useMlxModels() {
     try { await invoke("cancel_mlx_download"); }
     catch(e) { setCancelling(false); setError(String(e)); }
   };
-  return {models, catalog, value, curated, modelPath, loading, error, setError, download, cancelling, notice, choose, start, cancel};
+  return {models, catalog, value, curated, modelPath, loading, error, setError, download, cancelling, notice, setNotice, choose, start, cancel};
 }

@@ -37,14 +37,14 @@ const BESIDE = "(min-width: 1200px)";
 const waitTitle = (wait: PromptWait) => wait.sizes
   .map(s => `${formatContext(s.num_ctx)}: ${seconds(s.first_ms)} first token, ${seconds(s.next_ms)} next turn`).join("\n");
 
-export function ModelsHub({shown, openModel, initialTab = "installed", visit, onTabChange, onTry, onBenchmark}: {
+export function ModelsHub({shown, openModel, initialTab = "installed", visit, onTabChange, onTry, onBenchmark, benchmarking}: {
   /** Pages stay mounted when you leave them, so this says whether Explore is on screen. */
   shown: boolean;
   openModel: {id: string; nonce: number} | null; initialTab?: ModelsTab;
   /** Changes each time another part of the app asks for `initialTab`. */
   visit: number;
   onTabChange: (tab: ModelsTab) => void;
-  onTry: (id: string, context: number) => Promise<void>; onBenchmark: (id: string) => void;
+  onTry: (id: string, context: number) => Promise<void>; onBenchmark: (id: string) => void; benchmarking: boolean;
 }) {
   const {models, loading, error, downloads, reload, startDownload, removeModel} = useModels();
   const {profile} = useHardwareProfile();
@@ -202,7 +202,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
           ollamaVersion={server?.version ?? null} host={server?.host || "http://localhost:11434"} hostLocal={server?.local ?? true}
           onSelectTag={setSelected} download={downloads[active.id]} hardware={profile}
           onDownload={() => startDownload(active.id)} onRemove={() => setPendingRemove(true)}
-          onOpenInChat={context => tryModel(active.id, context)} onBenchmark={() => onBenchmark(active.id)} />
+          onOpenInChat={context => tryModel(active.id, context)} onBenchmark={() => onBenchmark(active.id)} benchmarking={benchmarking} />
       </section>}
       </div>
       <ConfirmDialog open={pendingRemove} title="Remove model?" body={"Remove " + (active?.name ?? "model") + " from disk? You can download it again, or create it again if it is a copy you made."} confirmLabel="Remove" onCancel={() => setPendingRemove(false)} onConfirm={() => {
