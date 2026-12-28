@@ -61,6 +61,13 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'library_tags': return options.variants ? [['8b','q4','4.9GB'],['8b-instruct-q4_K_M','q4','4.9GB'],['8b-instruct-q8_0','q8','8.5GB'],['8b-instruct-fp16','f16','16GB'],['8b-instruct-q3_K_S','q3','3.7GB'],['8b-text-q4_K_M','t4','4.9GB'],['70b','70','43GB']]
             .map(([tag,digest,size])=>({tag:args.name+':'+tag,digest,size,context:'128K',modality:'text'})) : options.library ? [{tag:args.name+':'+args.name.split('-')[1],digest:'build',size:args.name.endsWith('-400b')?'240GB':'4.9GB',context:'128K',modality:'text'}] : [{tag:'fixture-library:8b',digest:'build',size:'4.9GB',context:'128K',modality:'text'}];
           case 'tag_arch': return models[0].arch;
+          case 'hugging_face_models': {
+            await sleep(150);
+            if(state.hubOffline) throw "Anchor couldn't reach Hugging Face. Check your internet connection and try again.";
+            const model=(id:string,params_b:number|null,downloads:number)=>({id,downloads,updated:'2026-12-09T10:00:00.000Z',params_b,context_tokens:params_b?131072:null});
+            if(!args.query) return [model('acme/Huge-400B-GGUF',400,9_400_000),model('acme/Acme-7B-Instruct-GGUF',7.2,196077),...Array.from({length:18},(_,i)=>model('acme/Popular-'+i+'-GGUF',2,9000-i))];
+            return args.query==='nothing'?[]:args.query==='giants'?[model('acme/Huge-400B-GGUF',400,9_400_000)]:[model('acme/Acme-7B-Instruct-GGUF',7.2,196077),model('other/Unmeasured-GGUF',null,12)];
+          }
           case 'hugging_face_repo': {
             await sleep(150);
             if(args.input.includes('private')) throw "Anchor can't open this repo. It may be private or need you to accept its terms on Hugging Face.";
@@ -1722,15 +1729,15 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     const asked=()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd.startsWith('hugging_face')).map((c:any)=>[c.cmd,c.args]));
     await page.getByRole('tab',{name:'Find',exact:true}).click();
     await page.getByRole('button',{name:'Hugging Face',exact:true}).click();
-    const box=page.getByLabel('Paste a Hugging Face link or name');
+    const box=page.getByLabel('Search Hugging Face or paste a link');
     await box.fill('acme/private');
-    expect(await asked(),'nothing is sent while typing').toEqual([]);
+    expect(await asked(),'nothing is sent while typing').toEqual([['hugging_face_models',{query:''}]]);
     await box.press('Enter');
     await expect(page.getByRole('alert')).toHaveText("Anchor can't open this repo. It may be private or need you to accept its terms on Hugging Face.");
 
     const link='https://huggingface.co/acme/Acme-7B-Instruct-GGUF/blob/main/Acme-7B-Instruct-Q8_0.gguf';
     await box.fill(link);
-    await page.getByRole('button',{name:'Show versions',exact:true}).click();
+    await page.getByRole('button',{name:'Search',exact:true}).click();
     const list=page.getByRole('region',{name:'Hugging Face versions'});
     const row=(file:string)=>list.locator('.row-item').filter({has:page.getByRole('button',{name:'Inspect '+file,exact:true})});
     const [q4,tiny,q8,f32]=['Acme-7B-Instruct-Q4_K_M.gguf','Acme-7B-Tiny-draft.gguf','Acme-7B-Instruct-Q8_0.gguf','Acme-7B-Instruct-F32.gguf'];
@@ -1740,7 +1747,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(row(q4)).toContainText('(estimate)');
     await expect(row(q4)).not.toContainText('(estimate)');
     await expect(row(tiny)).toContainText('(estimate)');
-    expect(await asked()).toEqual([['hugging_face_repo',{input:'acme/private'}],['hugging_face_repo',{input:link}],['hugging_face_arch',{repo:'acme/Acme-7B-Instruct-GGUF',file:q4,digest:q4}]]);
+    expect(await asked()).toEqual([['hugging_face_models',{query:''}],['hugging_face_repo',{input:'acme/private'}],['hugging_face_repo',{input:link}],['hugging_face_arch',{repo:'acme/Acme-7B-Instruct-GGUF',file:q4,digest:q4}]]);
     expect(await list.getByRole('button',{name:/^Inspect /}).evaluateAll(els=>els.map(el=>el.getAttribute('aria-label')!.slice(8)))).toEqual([q4,tiny,q8,f32]);
     await expect(row(q8)).toContainText('From your link');
     await expect(list.getByText('From your link')).toHaveCount(1);
@@ -1780,6 +1787,69 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await page.screenshot({path:test.info().outputPath('hugging-face-installed-'+width+'-'+theme+'.png')});
     await inspector.getByRole('button',{name:'Try model',exact:true}).click();
     await expect(page.getByRole('combobox',{name:'Chat model'})).toContainText('Acme-7B-Instruct-GGUF');
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('Hugging Face can be browsed and searched, and a model leads back to where you were at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page);
+    const asked=()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='hugging_face_models').map((c:any)=>c.args.query));
+    const offline=(on:boolean)=>page.evaluate(on=>{(window as any).__e2e.hubOffline=on;},on);
+    await offline(true);
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    expect(await asked(),'nothing is asked before the page is opened').toEqual([]);
+    await page.getByRole('button',{name:'Hugging Face',exact:true}).click();
+    const list=page.getByRole('region',{name:'Hugging Face models'}),versions=page.getByRole('region',{name:'Hugging Face versions'}),box=page.getByLabel('Search Hugging Face or paste a link');
+    const row=(id:string)=>list.getByRole('button',{name:'Show versions of '+id,exact:true}),rows=list.getByRole('button',{name:/^Show versions of /});
+    await expect(list.getByRole('alert')).toContainText("Anchor couldn't reach Hugging Face.");
+    await offline(false);
+    await list.getByRole('button',{name:'Try again',exact:true}).click();
+    await expect(list.getByRole('heading',{name:'Popular on Hugging Face'})).toBeVisible();
+
+    // What can't fit is hidden and counted, and one press shows it.
+    const acme=list.locator('.row-item').filter({has:page.getByRole('button',{name:'Show versions of acme/Acme-7B-Instruct-GGUF',exact:true})});
+    await expect(acme).toContainText('7.2B · about 4.0 GiB · 196K downloads in 30 days · updated Dec 9, 2026');
+    await expect(acme).toContainText('Fits at 4K');
+    await expect(rows).toHaveCount(19);await expect(row('acme/Huge-400B-GGUF')).toHaveCount(0);
+    await expect(list).toContainText('1 larger model is hidden.');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:test.info().outputPath('hugging-face-popular-'+width+'-'+theme+'.png')});
+    const fits=page.getByRole('button',{name:'Fits at 4K',exact:true});
+    await fits.click();
+    await expect(rows).toHaveCount(20);await expect(list.locator('.row-item').first()).toContainText("Won't fit at 4K");
+    await fits.click();
+
+    // A model opens its versions in the list's place, and going back returns to its row.
+    const last=row('acme/Popular-17-GGUF');
+    await last.scrollIntoViewIfNeeded();await last.focus();await page.keyboard.press('Enter');
+    const back=page.getByRole('button',{name:'Back to popular models',exact:true});
+    await expect(back).toBeFocused();await expect(back).toBeInViewport();
+    await expect(versions).toContainText('Q4_K_M');await expect(list).toBeHidden();
+    await back.click();
+    await expect(last).toBeFocused();await expect(last).toBeInViewport();await expect(versions).toHaveCount(0);
+
+    await box.fill('acme instruct');
+    expect(await asked(),'nothing is sent while typing').toEqual(['','']);
+    await box.press('Enter');
+    await expect(list.getByRole('heading',{name:'Results for “acme instruct”'})).toBeVisible();
+    await expect(rows).toHaveCount(2);
+    // Without a published size there is no verdict to hide it by.
+    await expect(list.locator('.row-item').nth(1)).not.toContainText('Fits');
+    await page.screenshot({path:test.info().outputPath('hugging-face-results-'+width+'-'+theme+'.png')});
+    await rows.first().click();
+    await expect(versions).toContainText('Q4_K_M');
+    await page.getByRole('button',{name:'Back to results',exact:true}).click();
+    await expect(rows).toHaveCount(2);
+    for(const [query,message] of [['nothing','No models match.'],['giants','None of these models fit this Mac.']]){
+      await box.fill(query);await box.press('Enter');
+      await expect(list).toContainText(message);
+    }
+    // An empty box goes back to the opening list, without asking again.
+    await box.fill('');await box.press('Enter');
+    await expect(rows).toHaveCount(19);
+    expect(await asked()).toEqual(['','','acme instruct','nothing','giants']);
   });
 }
 
@@ -2143,8 +2213,8 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     // Hugging Face used to show its own version of this.
     await toList(page);
     await page.getByRole('button',{name:'Hugging Face',exact:true}).click();
-    await page.getByLabel('Paste a Hugging Face link or name').fill('acme/Acme-7B-Instruct-GGUF');
-    await page.getByRole('button',{name:'Show versions',exact:true}).click();
+    await page.getByLabel('Search Hugging Face or paste a link').fill('acme/Acme-7B-Instruct-GGUF');
+    await page.getByRole('button',{name:'Search',exact:true}).click();
     const file='Acme-7B-Instruct-Q4_K_M.gguf',list=page.getByRole('region',{name:'Hugging Face versions'});
     await list.getByRole('button',{name:'Download '+file,exact:true}).click();
     const alert=list.locator('.row-item').filter({has:inspectButton(page,file)}).getByRole('alert');
@@ -2382,7 +2452,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(name).toBeFocused();
 
     await page.getByRole('button',{name:'Hugging Face',exact:true}).click();
-    await page.getByLabel('Paste a Hugging Face link or name').fill('acme/Acme-7B-Instruct-GGUF');
+    await page.getByLabel('Search Hugging Face or paste a link').fill('acme/Acme-7B-Instruct-GGUF');
     await page.keyboard.press('Enter');
     const file=inspectButton(page,'Acme-7B-Instruct-Q4_K_M.gguf');
     await expect(file).toBeVisible();

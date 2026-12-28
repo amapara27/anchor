@@ -248,18 +248,23 @@ In Try, Anchor also counts the words it sent. Every word takes at least one toke
 
 ## Models from Hugging Face
 
-Many models are published on [Hugging Face](https://huggingface.co) but not in Ollama's library. Ollama can run the ones saved as *GGUF*, the file format it uses for model weights. Paste a link to the repo, a link to one of its files, or its name (`owner/repo`). Anchor lists the versions Ollama can download, smallest first, with the size of each and whether it fits this Mac at the context picked at the top of Explore. It also shows downloads, license and last update.
+Many models are published on [Hugging Face](https://huggingface.co) but not in Ollama's library. Ollama can run the ones saved as *GGUF*, the file format it uses for model weights. The page opens with popular models from three established publishers (`unsloth`, `bartowski` and `ggml-org`), most downloaded first. A model they share is listed once. Type a few words and press **Search** to look through all of Hugging Face. A link to a repo or one of its files, or a name such as `owner/repo`, opens that repo directly.
+
+Models too large for this Mac are hidden and counted. Press **Fits at** to show them. Fit in the list is an estimate for a `Q4_K_M` version, worked out from the number of parameters.
+
+Select a model to see the versions Ollama can download, smallest first, with the size of each and whether it fits this Mac at the context picked at the top of Explore. It also shows downloads, license and last update.
 
 **Download** works as it does for any other model. Afterwards the model is in **Installed** under a name such as `hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M`, and works like any other model in Anchor.
 
-**How it works.** When you press **Show versions**, Anchor asks Hugging Face's public API for the repo's file list. It then reads the start of one file, up to 21 MB in total and never the weights, to work out the memory it needs. No account or token is used, and nothing but the repo and file name is sent. Ollama does the download itself.
+**How it works.** Opening the page asks Hugging Face's public API for the popular list, once each time you run Anchor. A search sends the words you typed, and only when you press **Search** or Return. Opening a model asks for the repo's file list. Anchor then reads the start of one file, up to 21 MB in total and never the weights, to work out the memory it needs. No account, token or details about your Mac are sent. Ollama does the download itself.
 
 The part after the colon is the version's *quantization*, meaning how strongly the weights are compressed, such as `Q4_K_M`. If several files in a repo share one, or Hugging Face doesn't recognize it, Anchor uses the full file name instead, so you always get the file you picked.
 
 **What to keep in mind.**
 - A verdict marked **(estimate)** is based on size only. You see it until the file's start has been read, when it can't be read, and for files that look like a different model from the one Hugging Face describes.
 - Versions split into several files are left out, because Ollama can't download them ([issue 5245](https://github.com/ollama/ollama/issues/5245)). Files in folders are left out too: Hugging Face has no dependable name for them.
-- Private repos, and ones that ask you to accept terms, can't be opened.
+- Private repos, and ones that ask you to accept terms, can't be opened, so lists leave them out. Lists also leave out models that don't write text, such as speech, image and embedding models.
+- A search shows up to 40 models. A few repos report a wrong number of parameters, or none. Open the model to see its real sizes.
 - For models that read images, the size includes the extra file Ollama downloads for that. It is close, but can be off when a repo has several.
 - Anyone can publish on Hugging Face. A good fit says nothing about how good the model is, or whether Ollama supports its architecture.
 

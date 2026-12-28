@@ -1022,6 +1022,58 @@ fn cut_prompts_are_read_once_from_new_log_lines_only() {
 }
 
 #[tokio::test]
+async fn hugging_face_models_are_searched_and_the_popular_list_names_each_once() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = format!("http://{}", listener.local_addr().unwrap());
+    let paths = Arc::new(Mutex::new(Vec::<String>::new()));
+    let seen = paths.clone();
+    let model = |id: &str, downloads: u64, task: Value, gguf: Value, gated: Value| json!({"_id":"x","id":id,"downloads":downloads,"lastModified":"2026-12-09T10:00:00.000Z","gated":gated,"pipeline_tag":task,"gguf":gguf});
+    let text = || json!({"total":8_030_261_312u64,"architecture":"llama","context_length":131072,"chat_template":"{{ x }}"});
+    let list = move |path: &str| match path {
+        p if p.contains("author=unsloth") => json!([model("unsloth/Big-8B-GGUF", 50, json!("image-text-to-text"), text(), json!(false)), model("unsloth/Video-GGUF", 99, json!("image-text-to-video"), text(), json!(false))]),
+        p if p.contains("author=bartowski") => json!([model("bartowski/Maker_Big-8B-GGUF", 70, json!("text-generation"), text(), json!(false)), model("bartowski/Small-1B-GGUF", 60, Value::Null, json!({"total":0,"architecture":"llama"}), json!(false))]),
+        p if p.contains("author=ggml-org") => json!([model("ggml-org/Speech-GGUF", 90, json!("text-to-speech"), text(), json!(false)), model("ggml-org/No-Model-GGUF", 80, Value::Null, json!({"total":5}), json!(false))]),
+        p if p.contains("search=qwen+coder+%26+more") => json!([model("a/One-GGUF", 9, json!("text-generation"), text(), json!(false)), model("a/Terms-GGUF", 8, json!("text-generation"), text(), json!("auto")), model("b/One-GGUF", 7, json!("text-generation"), text(), json!(false))]),
+        _ => json!([]),
+    };
+    std::thread::spawn(move || for stream in listener.incoming() {
+        let mut stream = stream.unwrap();
+        let (mut bytes, mut block) = (Vec::new(), [0; 4096]);
+        while !bytes.windows(4).any(|w| w == b"\r\n\r\n") {
+            let n = stream.read(&mut block).unwrap_or(0);
+            if n == 0 { break; }
+            bytes.extend_from_slice(&block[..n]);
+        }
+        let path = String::from_utf8_lossy(&bytes).split_whitespace().nth(1).unwrap_or("").to_string();
+        seen.lock().unwrap().push(path.clone());
+        let (status, body) = if path.contains("search=busy") { ("503 Service Unavailable", String::new()) } else { ("200 OK", list(&path).to_string()) };
+        let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    });
+    let db = std::env::temp_dir().join(format!("anchor-hf-list-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
+    let registry = Registry::open_with_host(db.clone(), host.clone()).unwrap();
+    let ids = |models: &[anchor_hub::hugging_face::HfModel]| models.iter().map(|m| m.id.clone()).collect::<Vec<_>>();
+
+    // Only models that write text, most downloaded first, each from its most downloaded publisher.
+    let popular = registry.hugging_face_models_at(&host, "  ").await.unwrap();
+    assert_eq!(ids(&popular), ["bartowski/Maker_Big-8B-GGUF", "bartowski/Small-1B-GGUF"]);
+    assert!(near(popular[0].params_b, 8.030261312));
+    assert_eq!((popular[0].downloads, popular[0].context_tokens, popular[0].updated.as_deref()), (Some(70), Some(131072), Some("2026-12-09T10:00:00.000Z")));
+    // A count of zero is no count.
+    assert_eq!((popular[1].params_b, popular[1].context_tokens), (None, None));
+    assert_eq!(paths.lock().unwrap().len(), 3);
+
+    // A search covers every publisher and keeps copies apart. Repos that need an account are left out.
+    let found = registry.hugging_face_models_at(&host, " qwen coder & more ").await.unwrap();
+    assert_eq!(ids(&found), ["a/One-GGUF", "b/One-GGUF"]);
+    let asked = paths.lock().unwrap().last().unwrap().clone();
+    assert!(asked.starts_with("/api/models?filter=gguf&search=qwen+coder+%26+more&sort=downloads&limit=40&"), "{asked}");
+    assert!(registry.hugging_face_models_at(&host, "nothing").await.unwrap().is_empty());
+    assert!(registry.hugging_face_models_at(&host, "busy").await.unwrap_err().to_string().contains("503"));
+    assert!(registry.hugging_face_models_at("http://127.0.0.1:1", "x").await.unwrap_err().to_string().contains("couldn't reach Hugging Face"));
+    std::fs::remove_file(db).unwrap();
+}
+
+#[tokio::test]
 async fn hugging_face_repo_lists_what_ollama_can_pull_and_its_ids_work_everywhere() {
     const ID: &str = "hf.co/Owner/Model-GGUF:Q4_K_M";
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

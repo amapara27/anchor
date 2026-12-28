@@ -1,4 +1,4 @@
-//! Finds the versions of a public Hugging Face repo that Ollama can download.
+//! Searches public Hugging Face repos and finds the versions Ollama can download.
 //!
 //! Ollama pulls `hf.co/{owner}/{repo}:{tag}`. Hugging Face accepts a quant name
 //! as the tag, in any case, or a file's full name. It refuses some quant names,
@@ -28,9 +28,25 @@ const QUANT_TAGS: [&str; 42] = [
     "Q4_K_S", "Q4_K_XL", "Q5_0", "Q5_K_M", "Q5_K_S", "Q5_K_XL", "Q6_K", "Q6_K_L", "Q6_K_M", "Q6_K_S", "Q6_K_XL", "Q8_0", "Q8_0_L", "Q8_K_XL",
 ];
 const MAX_LISTING: usize = 8 * 1024 * 1024;
+/// Whose repos open the list. Hugging Face's own trending list is mostly remixes.
+const PUBLISHERS: [&str; 3] = ["unsloth", "bartowski", "ggml-org"];
+/// Entries hold a chat template each, so a list of 40 can near 1 MB.
+const LIST_SIZE: usize = 40;
 
 const NO_ACCESS: &str = "Anchor can't open this repo. It may be private or need you to accept its terms on Hugging Face.";
 const NO_GGUF: &str = "This repo has no GGUF files, which Ollama needs. Look for one with GGUF in its name.";
+
+/// A repo in a list, before its versions are read. Mirrored as `HfModel` in `types.ts`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HfModel {
+    pub id: String,
+    /// Over the last 30 days.
+    pub downloads: Option<u64>,
+    /// ISO 8601.
+    pub updated: Option<String>,
+    pub params_b: Option<f64>,
+    pub context_tokens: Option<u64>,
+}
 
 /// A repo and its versions, smallest first. Mirrored as `HfRepo` in `types.ts`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -79,6 +95,8 @@ struct ApiRepo {
     last_modified: Option<String>,
     #[serde(default)]
     tags: Vec<String>,
+    /// What the model is for, when stated.
+    pipeline_tag: Option<String>,
     gguf: Option<ApiGguf>,
     #[serde(default)]
     siblings: Vec<ApiFile>,
@@ -88,6 +106,7 @@ struct ApiRepo {
 #[derive(Deserialize)]
 struct ApiGguf {
     total: Option<u64>,
+    architecture: Option<String>,
     context_length: Option<u64>,
     #[serde(rename = "totalFileSize")]
     file_size: Option<u64>,
@@ -279,6 +298,48 @@ fn read_repo(repo: &ApiRepo, named: Option<&str>) -> Result<HfRepo> {
     })
 }
 
+/// The repos in a list that hold a model that writes text and need no account.
+fn read_list(repos: Vec<ApiRepo>) -> Vec<HfModel> {
+    repos.into_iter().filter_map(|repo| {
+        // Image and speech generators are published as GGUF too.
+        let writes = matches!(repo.pipeline_tag.as_deref(), None | Some("text-generation" | "image-text-to-text" | "any-to-any"));
+        let open = matches!(repo.gated, Value::Null | Value::Bool(false));
+        let info = repo.gguf.filter(|i| i.architecture.is_some())?;
+        (writes && open && valid_repo(&repo.id)).then(|| HfModel {
+            id: repo.id,
+            downloads: repo.downloads,
+            updated: repo.last_modified,
+            params_b: info.total.filter(|n| *n > 0).map(|n| n as f64 / 1e9),
+            context_tokens: info.context_length,
+        })
+    }).collect()
+}
+
+/// The model a repo holds, so one published by several people is listed once.
+/// Some publishers put the original owner in front: `Qwen_Qwen3-8B-GGUF`.
+fn model_key(id: &str) -> String {
+    let name = id.rsplit('/').next().unwrap_or(id).to_ascii_lowercase();
+    let name = name.strip_suffix("gguf").map_or(name.as_str(), |n| n.trim_end_matches(['-', '_', '.']));
+    name.split_once('_').map_or(name, |(_, model)| model).to_owned()
+}
+
+/// Reads one answer of the public API. `None` when it won't show it without an account.
+async fn fetch(base: &str, url: reqwest::Url) -> Result<Option<Vec<u8>>> {
+    let res = client(base)?.get(url).send().await
+        .map_err(|_| Error::Work("Anchor couldn't reach Hugging Face. Check your internet connection and try again.".into()))?;
+    match res.status().as_u16() {
+        200 => {}
+        // Hugging Face answers 401 for a repo that doesn't exist too.
+        401 | 403 | 404 => return Ok(None),
+        status => return Err(Error::Work(format!("Hugging Face answered with an error ({status}). Try again later."))),
+    }
+    let bytes = gguf::read_prefix(res, MAX_LISTING + 1).await?;
+    if bytes.len() > MAX_LISTING {
+        return Err(Error::Work("Hugging Face's answer is too long for Anchor to read.".into()));
+    }
+    Ok(Some(bytes))
+}
+
 /// A client that stays on `base` and Hugging Face's own download hosts.
 fn client(base: &str) -> Result<reqwest::Client> {
     let base = reqwest::Url::parse(base).map_err(|e| Error::Work(e.to_string()))?;
@@ -295,6 +356,34 @@ fn client(base: &str) -> Result<reqwest::Client> {
 }
 
 impl Registry {
+    /// Models on Hugging Face that match `query`, most downloaded first. Without
+    /// one, popular models from a few established publishers.
+    pub async fn hugging_face_models(&self, query: &str) -> Result<Vec<HfModel>> {
+        self.hugging_face_models_at(HUB, query).await
+    }
+
+    /// Like [`hugging_face_models`](Self::hugging_face_models) but with an explicit address (e.g. tests).
+    pub async fn hugging_face_models_at(&self, base: &str, query: &str) -> Result<Vec<HfModel>> {
+        let list = |filter: &'static str, value: String, sort: &'static str| async move {
+            let limit = LIST_SIZE.to_string();
+            let mut params = vec![("filter", "gguf"), (filter, value.as_str()), ("sort", sort), ("limit", limit.as_str())];
+            params.extend(["downloads", "lastModified", "gated", "pipeline_tag", "gguf"].map(|field| ("expand[]", field)));
+            let url = reqwest::Url::parse_with_params(&format!("{base}/api/models"), params).map_err(|e| Error::Work(e.to_string()))?;
+            let bytes = fetch(base, url).await?.ok_or_else(|| Error::Work("Hugging Face didn't share its list of models. Try again later.".into()))?;
+            Ok::<_, Error>(read_list(serde_json::from_slice(&bytes)?))
+        };
+        let query: String = query.trim().chars().take(100).collect();
+        if !query.is_empty() {
+            return list("search", query, "downloads").await;
+        }
+        let lists = futures_util::future::try_join_all(PUBLISHERS.map(|p| list("author", p.into(), "trendingScore"))).await?;
+        let mut models = lists.concat();
+        models.sort_by_key(|m| std::cmp::Reverse(m.downloads));
+        let mut seen = std::collections::HashSet::new();
+        models.retain(|m| seen.insert(model_key(&m.id)));
+        Ok(models)
+    }
+
     /// What Ollama can download from the repo `input` names.
     pub async fn hugging_face_repo(&self, input: &str) -> Result<HfRepo> {
         self.hugging_face_repo_at(HUB, input).await
@@ -305,18 +394,8 @@ impl Registry {
         let Some((id, named)) = parse_input(input) else {
             return Err(Error::Work("That isn't a Hugging Face model link or name. It should look like owner/repo.".into()));
         };
-        let res = client(base)?.get(format!("{base}/api/models/{id}?blobs=true")).send().await
-            .map_err(|_| Error::Work("Anchor couldn't reach Hugging Face. Check your internet connection and try again.".into()))?;
-        match res.status().as_u16() {
-            200 => {}
-            // Hugging Face answers 401 for a repo that doesn't exist too.
-            401 | 403 | 404 => return Err(Error::Work(NO_ACCESS.into())),
-            status => return Err(Error::Work(format!("Hugging Face answered with an error ({status}). Try again later."))),
-        }
-        let bytes = gguf::read_prefix(res, MAX_LISTING + 1).await?;
-        if bytes.len() > MAX_LISTING {
-            return Err(Error::Work("This repo lists too many files for Anchor to read.".into()));
-        }
+        let url = reqwest::Url::parse(&format!("{base}/api/models/{id}?blobs=true")).map_err(|e| Error::Work(e.to_string()))?;
+        let bytes = fetch(base, url).await?.ok_or_else(|| Error::Work(NO_ACCESS.into()))?;
         read_repo(&serde_json::from_slice(&bytes)?, named)
     }
 

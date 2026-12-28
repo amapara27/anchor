@@ -410,6 +410,17 @@ export interface LibraryTag {
   digest: string;
 }
 
+/** A Hugging Face repo in a list, before its versions are read. Mirrors `anchor_hub::hugging_face::HfModel`. */
+export interface HfModel {
+  id: string;
+  /** Over the last 30 days. */
+  downloads: number | null;
+  /** ISO 8601. */
+  updated: string | null;
+  params_b: number | null;
+  context_tokens: number | null;
+}
+
 /** A Hugging Face repo's versions, smallest first. Mirrors `anchor_hub::hugging_face::HfRepo`. */
 export interface HfRepo {
   id: string;

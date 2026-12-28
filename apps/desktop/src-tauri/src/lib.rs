@@ -257,6 +257,12 @@ async fn tag_arch(
         .map_err(|e| e.to_string())
 }
 
+/// Models on Hugging Face that match `query`, or popular ones when it is empty.
+#[tauri::command]
+async fn hugging_face_models(app: AppHandle, query: String) -> Result<Vec<anchor_hub::hugging_face::HfModel>, String> {
+    registry(&app)?.hugging_face_models(&query).await.map_err(|e| e.to_string())
+}
+
 /// What Ollama can download from a public Hugging Face repo, given its link or name.
 #[tauri::command]
 async fn hugging_face_repo(app: AppHandle, input: String) -> Result<anchor_hub::hugging_face::HfRepo, String> {
@@ -1236,6 +1242,7 @@ pub fn run() {
             list_library,
             library_tags,
             tag_arch,
+            hugging_face_models,
             hugging_face_repo,
             hugging_face_arch,
             download_model,
