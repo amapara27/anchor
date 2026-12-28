@@ -10,8 +10,8 @@ interface ModelPickerProps {
   value: string;
   onChange: (id: string) => void;
   models: LibraryModel[];
-  /** Model chosen in the other slot — disabled here so the two stay distinct. */
-  disabledId?: string;
+  /** Models chosen in the other slots — disabled here so they stay distinct. */
+  disabledIds?: string[];
   disabled?: boolean;
   /** When set, show a fit + throughput hint for the selected model (the moat). */
   profile?: HardwareProfile | null;
@@ -22,7 +22,7 @@ interface ModelPickerProps {
  * (installed/available groups, per-row fit and size) plus a status line so the
  * user knows whether a pick will trigger a download.
  */
-export function ModelPicker({ label, value, onChange, models, disabledId, disabled, profile }: ModelPickerProps) {
+export function ModelPicker({ label, value, onChange, models, disabledIds, disabled, profile }: ModelPickerProps) {
   const selected = models.find((m) => m.id === value);
 
   // Hardware hint for the selected model (only when a profile is supplied).
@@ -50,7 +50,7 @@ export function ModelPicker({ label, value, onChange, models, disabledId, disabl
         models={models}
         profile={profile}
         disabled={disabled}
-        disabledId={disabledId}
+        disabledIds={disabledIds}
       />
 
       {/* Install status — icon + text, never colour alone. */}

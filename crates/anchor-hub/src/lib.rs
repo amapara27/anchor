@@ -41,14 +41,15 @@ pub use ollama::{ChatMessage, ChatRequest, ContextCopy, GenerateRequest, Generat
 
 use serde::Serialize;
 
-/// Which side of a two-model comparison an event belongs to.
+/// Which model of a comparison an event belongs to.
 ///
-/// Mirrored on the frontend as `Slot` in `types.ts` (`"a" | "b"`).
+/// Mirrored on the frontend as `Slot` in `types.ts` (`"a" | "b" | "c"`).
 #[derive(Debug, Clone, Copy, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Slot {
     A,
     B,
+    C,
 }
 
 /// Lifecycle phase of one model's run within a comparison.
@@ -663,20 +664,23 @@ impl Registry {
     }
 
     /// [`compare`](Self::compare) at a chosen context (`None` leaves Ollama's default), stoppable through `cancel`.
-    pub async fn compare_cancellable<F>(&self, model_a: &str, model_b: &str, prompt: &str, num_ctx: Option<u32>, cancel: &std::sync::atomic::AtomicBool, mut on_event: F)
+    pub async fn compare_cancellable<F>(&self, model_a: &str, model_b: &str, prompt: &str, num_ctx: Option<u32>, cancel: &std::sync::atomic::AtomicBool, on_event: F)
     where F: FnMut(CompareEvent) + Send,
     {
-        // Seed both panes as queued so the UI can render the side-by-side layout
+        self.compare_models(&[model_a, model_b], prompt, num_ctx, cancel, on_event).await;
+    }
+
+    /// [`compare_cancellable`](Self::compare_cancellable) for two or three models.
+    pub async fn compare_models<F>(&self, models: &[&str], prompt: &str, num_ctx: Option<u32>, cancel: &std::sync::atomic::AtomicBool, mut on_event: F)
+    where F: FnMut(CompareEvent) + Send,
+    {
+        let slots = [Slot::A, Slot::B, Slot::C];
+        // Seed every pane as queued so the UI can render the side-by-side layout
         // immediately, then drive each slot through its lifecycle in turn.
-        on_event(CompareEvent::Status {
-            slot: Slot::A,
-            phase: Phase::Queued,
-        });
-        on_event(CompareEvent::Status {
-            slot: Slot::B,
-            phase: Phase::Queued,
-        });
-        for (slot, id) in [(Slot::A, model_a), (Slot::B, model_b)] {
+        for (slot, _) in slots.into_iter().zip(models) {
+            on_event(CompareEvent::Status { slot, phase: Phase::Queued });
+        }
+        for (slot, id) in slots.into_iter().zip(models) {
             if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                 on_event(CompareEvent::Failed { slot, message: "Comparison stopped".into() });
                 continue;

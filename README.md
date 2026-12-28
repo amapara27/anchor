@@ -25,7 +25,7 @@ It is a native macOS app (and a terminal CLI over the same database) for Apple S
 1. **Find** a model, from a curated catalog, the whole Ollama library or a Hugging Face repo.
 2. **Fit** — see whether it will run on this machine, at the context length you want, before downloading.
 3. **Benchmark** — measure decode speed and time to first token on your hardware, on Ollama or MLX.
-4. **Try and compare** — chat with it, or run one prompt through two models side by side.
+4. **Try and compare** — chat with it, or run one prompt through two or three models side by side.
 5. **Manage** — see what your models cost on disk and clean up.
 
 Anchor also owns the Ollama server lifecycle (it starts `ollama serve` on launch and stops it on quit), so you never need the menubar app or a terminal. It is built for developers, students, researchers and anyone who wants capable AI running locally. No API keys, and no automatic telemetry.
@@ -106,7 +106,7 @@ Rankings describe reported rates for the selected workload and runtime; quality 
 
 **Try** is a streaming chat with any installed model, with reasoning output shown separately. Stop mid-stream and keep the partial answer, or regenerate the last turn. Before loading a model that isn't resident, Anchor checks whether the swap would blow your memory budget and asks first. Chats persist in SQLite and carry their inference preset (system prompt, temperature, top-p, context).
 
-**Compare** runs one prompt through two models and shows both outputs with measured generation speed. Both run with the same fixed settings and randomness off.
+**Compare** runs one prompt through two or three models and shows the answers side by side with each model's measured speed. All run with the same fixed settings and randomness off. Say which answer is better and the comparison is kept, so you can read it again later.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/try-chat-light.png">

@@ -27,12 +27,8 @@ async function rasterize(node: HTMLElement, options: Parameters<typeof toPng>[1]
 }
 
 export interface ComparisonExport {
-  aName: string;
-  bName: string;
-  aOutput: string;
-  bOutput: string;
-  aTok: number;
-  bTok: number;
+  /** Two or three, in the order shown. */
+  answers: { name: string; output: string; tok: number | null }[];
   /** e.g. "Apple M4 · 16.0 GiB". */
   hardware: string;
 }
@@ -46,7 +42,7 @@ function truncate(s: string): string {
   return t.length > MAX_CHARS ? t.slice(0, MAX_CHARS).trimEnd() + "…" : t;
 }
 
-function column(name: string, output: string): HTMLElement {
+function column({ name, output, tok }: ComparisonExport["answers"][number]): HTMLElement {
   const col = el("div", { flex: "1", minWidth: "0" });
   col.append(
     el(
@@ -68,72 +64,20 @@ function column(name: string, output: string): HTMLElement {
       { fontSize: "12.5px", lineHeight: "1.55", color: "var(--color-fg-muted)", whiteSpace: "pre-wrap" },
       truncate(output),
     ),
-  );
-  return col;
-}
-
-function bars(d: ComparisonExport): HTMLElement {
-  const max = Math.max(d.aTok, d.bTok) || 1;
-  const wrap = el("div", { borderTop: "1px solid var(--hairline)", paddingTop: "16px" });
-  wrap.append(
     el(
       "div",
-      {
-        fontSize: "10px",
-        fontWeight: "600",
-        textTransform: "uppercase",
-        letterSpacing: "0.18em",
-        color: "var(--color-fg-subtle)",
-        marginBottom: "12px",
-      },
-      "Throughput",
+      { fontFamily: MONO, fontSize: "12px", color: "var(--color-fg-muted)", fontVariantNumeric: "tabular-nums", marginTop: "12px" },
+      formatTokSec(tok),
     ),
   );
-  const rows: [string, number, boolean][] = [
-    [d.aName, d.aTok, d.aTok >= d.bTok],
-    [d.bName, d.bTok, d.bTok > d.aTok],
-  ];
-  for (const [name, tok, lead] of rows) {
-    const row = el("div", { marginBottom: "10px" });
-    const top = el("div", {
-      display: "flex",
-      justifyContent: "space-between",
-      fontSize: "12px",
-      marginBottom: "5px",
-    });
-    top.append(
-      el(
-        "span",
-        { color: "var(--color-fg)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", maxWidth: "70%" },
-        name,
-      ),
-      el("span", { fontFamily: MONO, color: "var(--color-fg-muted)", fontVariantNumeric: "tabular-nums" }, formatTokSec(tok)),
-    );
-    const track = el("div", {
-      height: "8px",
-      borderRadius: "999px",
-      background: "rgba(255,255,255,0.08)",
-      overflow: "hidden",
-    });
-    track.append(
-      el("div", {
-        height: "100%",
-        borderRadius: "999px",
-        width: `${(tok / max) * 100}%`,
-        background: lead ? "var(--color-accent)" : "rgba(255,255,255,0.2)",
-      }),
-    );
-    row.append(top, track);
-    wrap.append(row);
-  }
-  return wrap;
+  return col;
 }
 
 /** Build the shareable card off-screen; uses the app's CSS tokens (resolved from
  *  :root once appended to the document) + tabular-nums so it matches the app. */
 function buildCard(d: ComparisonExport): HTMLElement {
   const card = el("div", {
-    width: "760px",
+    width: `${d.answers.length * 380}px`,
     boxSizing: "border-box",
     padding: "28px",
     background: "var(--color-canvas)",
@@ -162,10 +106,10 @@ function buildCard(d: ComparisonExport): HTMLElement {
     ),
   );
 
-  const cols = el("div", { display: "flex", gap: "16px", marginBottom: "22px" });
-  cols.append(column(d.aName, d.aOutput), column(d.bName, d.bOutput));
+  const cols = el("div", { display: "flex", gap: "16px" });
+  cols.append(...d.answers.map(column));
 
-  card.append(header, cols, bars(d));
+  card.append(header, cols);
   return card;
 }
 

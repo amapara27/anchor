@@ -105,12 +105,20 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'remove_model': state.models=state.models.filter((m:any)=>m.id!==args.id);return;
           case 'compare_models': {
             state.compareStop=false;
-            for(const [slot,model] of [['a',args.modelA],['b',args.modelB]]) {
-              emit(args.onEvent,{kind:'status',slot,phase:'generating'});await sleep(400);
+            for(const [i,model] of args.models.entries()) {
+              const slot='abc'[i];
               if(state.compareStop) {emit(args.onEvent,{kind:'failed',slot,message:'Comparison stopped'});continue;}
-              emit(args.onEvent,{kind:'token',slot,text:'Answer from '+model});
-              emit(args.onEvent,{kind:'result',slot,response:'Answer from '+model,stats});
-            }return;
+              emit(args.onEvent,{kind:'status',slot,phase:'generating'});emit(args.onEvent,{kind:'token',slot,text:'Answer from '});await sleep(400);
+              if(state.compareStop) {emit(args.onEvent,{kind:'failed',slot,message:'cancelled'});continue;}
+              emit(args.onEvent,{kind:'token',slot,text:model});
+              emit(args.onEvent,{kind:'result',slot,response:'Answer from '+model,stats:{...stats}});
+            }return args.models.map((m:string)=>'digest-'+m);
+          }
+          // Kept in localStorage, as the backend keeps them across launches.
+          case 'list_comparisons': return JSON.parse(localStorage.getItem('e2e.comparisons')??'[]').sort((a:any,b:any)=>b.created_ms-a.created_ms);
+          case 'save_comparison': case 'delete_comparison': {
+            const rest=JSON.parse(localStorage.getItem('e2e.comparisons')??'[]').filter((c:any)=>c.id!==(args.id??args.comparison.id));
+            localStorage.setItem('e2e.comparisons',JSON.stringify(args.comparison?[...rest,args.comparison]:rest));return;
           }
           case 'stop_comparison':state.compareStop=true;return;
           case 'create_context_copy': {
@@ -1714,5 +1722,61 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await page.screenshot({path:test.info().outputPath('hugging-face-installed-'+width+'-'+theme+'.png')});
     await inspector.getByRole('button',{name:'Try model',exact:true}).click();
     await expect(page.getByRole('combobox',{name:'Chat model'})).toContainText('Acme-7B-Instruct-GGUF');
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('three models can be compared, judged, read again and deleted at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,{installed:[{},{},{id:'third:1b',name:'third:1b'}]});
+    await nav(page,'Compare').click();
+    const ids=[catalog[0].id,catalog[1].id,'third:1b'],run=page.getByRole('button',{name:'Run comparison'});
+    await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
+    await page.getByLabel('Prompt',{exact:true}).fill('Explain tides in one paragraph');
+    await expect(run).toBeEnabled();
+    await page.getByRole('button',{name:'Add a model'}).click();
+    await expect(run).toBeDisabled();
+    await selectModel(page,'Model C model','third:1b');
+    await expect(page.getByText('All three use the same fixed settings, with randomness off.')).toBeVisible();
+
+    // A stopped run marks the answer it cut short and has nothing to judge.
+    const question=page.getByRole('group',{name:'Which answer is better?'}),past=page.getByRole('region',{name:'Past comparisons'});
+    await run.click();
+    await page.getByRole('main').getByRole('button',{name:'Stop comparison'}).click();
+    await expect(page.getByText('This answer was cut off')).toHaveCount(1);
+    await expect(run).toBeEnabled();
+    await expect(question).toHaveCount(0);await expect(past).toHaveCount(0);
+
+    await run.click();
+    for(const id of ids) await expect(page.getByText('Answer from '+id,{exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>(window as any).__e2e.calls.findLast((c:any)=>c.cmd==='compare_models').args.models)).toEqual(ids);
+    await expect(page.getByText('This answer was cut off')).toHaveCount(0);
+    await expect(page.getByText('32.0 tok/s',{exact:true})).toHaveCount(3);
+    await expect(page.getByText('Fastest')).toHaveCount(0);
+    // What was run stays labelled and saved as it was, whatever the pickers and the prompt say now.
+    await page.getByRole('button',{name:'Remove model C'}).click();
+    await page.getByLabel('Prompt',{exact:true}).fill('Something else');
+    await question.getByRole('button',{name:'Answer B',exact:true}).click();
+    await expect(question.getByRole('button',{name:'Answer B',exact:true})).toHaveAttribute('aria-pressed','true');
+    await expect(past).toContainText('You preferred '+catalog[1].id);
+    await question.getByRole('button',{name:'Answer C',exact:true}).click();
+    await expect(past).toContainText('You preferred third:1b');
+    await expect(past.getByRole('listitem')).toHaveCount(1);
+    const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('e2e.comparisons')!));
+    expect(saved).toMatchObject([{models:ids.map(model=>({model,digest:'digest-'+model})),prompts:[{prompt:'Explain tides in one paragraph',choice:'c',answers:ids.map(id=>({text:'Answer from '+id,stats:{eval_count:32,done_reason:'stop'}}))}]}]);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:test.info().outputPath('compare-three-'+width+'-'+theme+'.png'),fullPage:true});
+
+    // It is still there after a restart.
+    await page.reload();await nav(page,'Compare').click();
+    await past.getByRole('button',{name:/Explain tides/}).click();
+    for(const id of ids) await expect(past.getByText('Answer from '+id,{exact:true})).toBeVisible();
+    await expect(past.getByText('32.0 tok/s',{exact:true})).toHaveCount(3);
+    expect(await past.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await past.screenshot({path:test.info().outputPath('past-comparisons-'+width+'-'+theme+'.png')});
+    await past.getByRole('button',{name:'Delete',exact:true}).click();
+    await page.getByRole('alertdialog').getByRole('button',{name:'Delete',exact:true}).click();
+    await expect(past).toHaveCount(0);
   });
 }

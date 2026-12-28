@@ -5,41 +5,25 @@ import { WarningIcon } from "./icons";
 import { ProgressTrack } from "./DownloadProgressBar";
 
 interface ComparisonPaneProps {
-  /** "A" / "B" — shown as an eyebrow so the panes are distinguishable. */
+  /** "A" / "B" / "C" — shown as an eyebrow so the panes are distinguishable. */
   slotLabel: string;
+  id: string;
+  /** The library entry, when the model is still in it. */
   model?: LibraryModel;
   state: SlotState;
-  /** True once both models have finished and the simultaneous reveal began. */
-  revealed: boolean;
-  /** Shared 0→1 reveal clock so both panes type out and finish together. */
-  fraction: number;
-  /** Highlight this pane as the faster of the two. */
-  fastest?: boolean;
 }
 
-export function ComparisonPane({
-  slotLabel,
-  model,
-  state,
-  revealed,
-  fraction,
-  fastest,
-}: ComparisonPaneProps) {
+export function ComparisonPane({ slotLabel, id, model, state }: ComparisonPaneProps) {
   return (
     <div className="flex min-h-[18rem] min-w-0 flex-col border-t border-hair pt-4">
       {/* Header: name + phase chip */}
       <div className="flex items-center gap-3">
         <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
           <span className="data shrink-0 rounded border border-hair px-1.5 text-[11px] text-fg-muted">{slotLabel}</span>
-          <h3 className="truncate text-[14px] font-semibold tracking-tight text-fg">{model?.name ?? "—"}</h3>
-          {model && <span className="data truncate text-[11px] text-fg-subtle">{model.id}</span>}
+          <h3 className="truncate text-[14px] font-semibold tracking-tight text-fg">{model?.name ?? id}</h3>
+          {model && <span className="data truncate text-[11px] text-fg-subtle">{id}</span>}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
-          {fastest && revealed && fraction >= 1 && (
-            <span className="text-[12px] font-medium text-accent-text">Fastest</span>
-          )}
-          <PhaseChip phase={state.phase} />
-        </div>
+        <PhaseChip phase={state.phase} />
       </div>
 
       {/* Body */}
@@ -47,34 +31,35 @@ export function ComparisonPane({
         className="scrollbar-slim mt-4 min-h-0 flex-1 overflow-y-auto"
         aria-live="polite"
       >
-        <PaneBody state={state} revealed={revealed} fraction={fraction} />
+        <PaneBody state={state} />
       </div>
 
-      {/* Stats appear once this pane's text has fully revealed. */}
-      {revealed && fraction >= 1 && state.phase === "done" && state.stats && (
-        <StatRow stats={state.stats} sizeBytes={model?.size_bytes} />
-      )}
+      {(state.stats?.done_reason === "length" || (state.phase === "failed" && state.buffer)) && <CutOff />}
+      {state.phase === "done" && state.stats && <StatRow stats={state.stats} sizeBytes={model?.size_bytes} />}
     </div>
   );
 }
 
-function PaneBody({
-  state,
-  revealed,
-  fraction,
-}: {
-  state: SlotState;
-  revealed: boolean;
-  fraction: number;
-}) {
+/** Marks an answer that stopped at a limit, or was stopped. */
+export function CutOff() {
+  return <p className="mt-4 text-[12px] text-warn">This answer was cut off</p>;
+}
+
+function PaneBody({ state }: { state: SlotState }) {
   if (state.phase === "failed") {
     return (
-      <div className="flex items-start gap-2 text-sm text-danger">
-        <WarningIcon className="mt-0.5 size-4 shrink-0" />
-        <div>
-          <p className="font-medium">Couldn’t complete</p>
-          <p className="mt-0.5 text-danger/80">{state.error}</p>
-        </div>
+      <div className="flex flex-col gap-4">
+        {state.buffer && <p className="whitespace-pre-wrap text-sm leading-relaxed">{state.buffer}</p>}
+        {/* A stopped answer needs no error beside its text. */}
+        {!(state.buffer && state.error === "cancelled") && (
+          <div className="flex items-start gap-2 text-sm text-danger">
+            <WarningIcon className="mt-0.5 size-4 shrink-0" />
+            <div>
+              <p className="font-medium">Couldn’t complete</p>
+              <p className="mt-0.5 text-danger/80">{state.error}</p>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -83,14 +68,11 @@ function PaneBody({
     return <DownloadProgress pull={state.pull} />;
   }
 
-  // Stream real output; a completed pane need not wait for the other model.
-  if (revealed && state.phase === "done") {
-    const text = state.response ?? "";
-    const shown = text.slice(0, Math.floor(fraction * text.length));
+  // A completed pane need not wait for the other models.
+  if (state.phase === "done") {
     return (
       <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">
-        {text.length === 0 ? <span className="text-fg-subtle">(empty response)</span> : shown}
-        {fraction < 1 && <span className="ml-0.5 inline-block animate-pulse text-accent-text">▍</span>}
+        {state.response || <span className="text-fg-subtle">(empty response)</span>}
       </p>
     );
   }
@@ -146,7 +128,6 @@ function StatRow({
   const tokSec = tokensPerSecond(stats);
   return (
     <div className="mt-4 flex flex-col gap-2">
-      {stats.done_reason === "length" && <p className="text-[12px] text-warn">Cut off before the answer finished.</p>}
       <div className="stat-strip stat-strip-pairs">
         <div><span className="stat-k">Throughput</span><span className="stat-v text-[16px]">{formatTokSec(tokSec)}</span></div>
         <div><span className="stat-k">TTFT</span><span className="stat-v text-[16px]">{stats.ttft_ms == null ? "—" : `${Math.round(stats.ttft_ms)} ms`}</span><span className="stat-sub">first received output</span></div>

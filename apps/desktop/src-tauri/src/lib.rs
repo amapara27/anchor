@@ -13,7 +13,7 @@ use std::sync::Mutex;
 use anchor_core::{BenchRun, HardwareProfile, HwIdentity, Model, StorageScan};
 use anchor_hub::server::{self, EnsureOutcome};
 use anchor_hub::{
-    BenchProgress, ChatEvent, CompareEvent, Conversation, GenerationStats, Preset,
+    BenchProgress, ChatEvent, CompareEvent, Comparison, Conversation, GenerationStats, Preset,
     PromptWait, PullProgress, Registry, RepeatsMode, RuleCheck, StoredMessage, ToolCheck, ToolCheckProgress,
 };
 use anchor_system::Profiler;
@@ -308,36 +308,59 @@ async fn create_context_copy(app: AppHandle, from: String, name: String, num_ctx
     registry(&app)?.create_context_copy(&from, &name, num_ctx).await.map_err(|e| e.to_string())
 }
 
-/// Compares two models against one prompt, streaming progress, tokens, and final
-/// results+stats back over `on_event`. Runs the models sequentially (each evicts
-/// its weights on finish) so they don't have to fit in RAM at once; the frontend
-/// buffers the two responses and reveals them side-by-side. Serialized behind
-/// `compare_lock` so two runs can't compete for memory.
+/// Compares two or three models against one prompt, streaming progress, tokens,
+/// and final results+stats back over `on_event`. Runs the models sequentially
+/// (each evicts its weights on finish) so they don't have to fit in RAM at once.
+/// Serialized behind `compare_lock` so two runs can't compete for memory. Returns
+/// each model's digest, so a saved comparison names the exact builds.
 #[tauri::command]
 async fn compare_models(
     app: AppHandle,
-    model_a: String,
-    model_b: String,
+    models: Vec<String>,
     prompt: String,
     num_ctx: Option<u32>,
     on_event: Channel<CompareEvent>,
-) -> Result<(), String> {
+) -> Result<Vec<Option<String>>, String> {
+    if !(2..=3).contains(&models.len()) {
+        return Err("Choose two or three models".into());
+    }
     let state = app.state::<ServerState>();
     state.comparison_cancel.store(false, Ordering::Relaxed);
     ensure_server(&app).await?;
     let registry = registry(&app)?;
     let _run = state.compare_lock.lock().await;
     let _work = state.start_work(&registry)?;
-    for model in [&model_a, &model_b] {
+    for model in &models {
         state.note_load(&registry, model).await;
     }
+    let ids: Vec<&str> = models.iter().map(String::as_str).collect();
     registry
-        .compare_cancellable(&model_a, &model_b, &prompt, num_ctx, &state.comparison_cancel, |event| {
+        .compare_models(&ids, &prompt, num_ctx, &state.comparison_cancel, |event| {
             // Best-effort: a dropped channel (UI navigated away) shouldn't error.
             let _ = on_event.send(event);
         })
         .await;
-    Ok(())
+    // Read afterwards: a missing model was only just downloaded.
+    let mut digests = Vec::new();
+    for model in &models {
+        digests.push(installed_digest(model).await);
+    }
+    Ok(digests)
+}
+
+#[tauri::command]
+fn save_comparison(app: AppHandle, comparison: Comparison) -> Result<(), String> {
+    registry(&app)?.save_comparison(&comparison).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_comparisons(app: AppHandle) -> Result<Vec<Comparison>, String> {
+    registry(&app)?.comparisons().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_comparison(app: AppHandle, id: String) -> Result<(), String> {
+    registry(&app)?.delete_comparison(&id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1167,6 +1190,9 @@ pub fn run() {
             cancel_download,
             compare_models,
             stop_comparison,
+            save_comparison,
+            list_comparisons,
+            delete_comparison,
             check_tools,
             stop_tool_check,
             saved_tool_check,

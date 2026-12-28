@@ -637,7 +637,7 @@ impl ToolServer {
             json!({"message":{"role":"assistant","content":"Fixture text","tool_calls":calls},"done":true,"done_reason":"stop"})
         })
     }
-    /// Answers each chat request with `chat`, and records requests, loads and unloads in order.
+    /// Answers each chat or prompt with `chat`, and records requests, loads and unloads in order.
     fn serve(tools: bool, chat: impl Fn(&Value) -> Value + Send + 'static) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -657,14 +657,15 @@ impl ToolServer {
                 if bytes.len() >= i + 4 + length || n == 0 { break (header, serde_json::from_slice(&bytes[i + 4..]).unwrap_or(Value::Null)); }
             };
             let response = match header.split_whitespace().nth(1).unwrap_or("") {
-                "/api/tags" => json!({"models":[{"name":"fixture:latest","digest":*build.lock().unwrap(),"size":1,"details":{}}]}),
+                "/api/tags" => json!({"models":[{"name":"fixture:latest","digest":*build.lock().unwrap(),"size":1,"details":{}},
+                    {"name":"fixture:b","digest":"build-b","size":1,"details":{}},{"name":"fixture:c","digest":"build-c","size":1,"details":{}}]}),
                 "/api/version" => json!({"version":"e2e"}),
                 "/api/show" => json!({"model_info":{},"capabilities":if tools {vec!["completion","tools"]} else {vec!["completion"]}}),
-                "/api/generate" => {
+                "/api/generate" if body["prompt"] == "" => {
                     seen.lock().unwrap().push(if body["keep_alive"] == 0 { json!("unload") } else { json!(format!("load {}", body["options"]["num_ctx"])) });
                     json!({"done":true})
                 }
-                "/api/chat" => {
+                "/api/chat" | "/api/generate" => {
                     let reply = chat(&body);
                     seen.lock().unwrap().push(body);
                     reply
@@ -1164,5 +1165,58 @@ async fn hugging_face_repo_lists_what_ollama_can_pull_and_its_ids_work_everywher
     assert_eq!(sent("/api/pull"), json!({"name":ID,"stream":true}));
     assert_eq!(sent("/api/create"), json!({"model":format!("{ID}-32k"),"from":ID,"parameters":{"num_ctx":32768}}));
     assert_eq!(sent("/api/delete"), json!({"name":ID}));
+    let _ = std::fs::remove_file(db);
+}
+
+#[tokio::test]
+async fn three_models_are_compared_one_at_a_time_and_the_choice_is_saved() {
+    use anchor_hub::{Choice, ComparedAnswer, ComparedModel, ComparedPrompt, CompareEvent, Comparison};
+    let server = ToolServer::serve(false, |body| {
+        let model = body["model"].as_str().unwrap();
+        json!({"response":format!("From {model}"),"done":true,"done_reason":if model == "fixture:c" {"length"} else {"stop"},"eval_count":84,"eval_duration":4_000_000_000u64})
+    });
+    let db = std::env::temp_dir().join(format!("anchor-compare-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
+    let registry = Registry::open_with_host(db.clone(), server.host.clone()).unwrap();
+    let ids = ["fixture:latest", "fixture:b", "fixture:c"];
+    let mut results = Vec::new();
+    registry.compare_models(&ids, "Why?", Some(8192), &AtomicBool::new(false), |event| {
+        if let CompareEvent::Result { slot, response, stats } = event { results.push((format!("{slot:?}"), response, stats)); }
+    }).await;
+    assert_eq!(results.iter().map(|(slot, text, _)| (slot.as_str(), text.as_str())).collect::<Vec<_>>(), [("A", "From fixture:latest"), ("B", "From fixture:b"), ("C", "From fixture:c")]);
+    let requests = server.requests.lock().unwrap().clone();
+    assert_eq!(requests.iter().map(|r| r["model"].as_str().unwrap_or("unload")).collect::<Vec<_>>(), ["fixture:latest", "unload", "fixture:b", "unload", "fixture:c", "unload"]);
+    for r in requests.iter().filter(|r| r.is_object()) {
+        assert_eq!(r["options"], json!({"num_ctx":8192,"temperature":0.0,"seed":1,"presence_penalty":0,"frequency_penalty":0,"repeat_penalty":1}));
+        assert_eq!((&r["prompt"], &r["think"], &r["keep_alive"]), (&json!("Why?"), &json!(false), &json!(0)));
+    }
+
+    assert!(registry.comparisons().unwrap().is_empty());
+    let mut comparison = Comparison {
+        id: "one".into(),
+        created_ms: 1000,
+        models: ids.iter().map(|m| ComparedModel { model: m.to_string(), digest: None }).collect(),
+        prompts: vec![ComparedPrompt { prompt: "Why?".into(), answers: results.into_iter().map(|(_, text, stats)| ComparedAnswer { text, stats }).collect(), choice: Some(Choice::C) }],
+    };
+    registry.save_comparison(&comparison).unwrap();
+    // Changing your mind replaces the first save, and newer comparisons come first.
+    comparison.prompts[0].choice = Some(Choice::Same);
+    registry.save_comparison(&comparison).unwrap();
+    registry.save_comparison(&Comparison { id: "two".into(), created_ms: 2000, ..comparison.clone() }).unwrap();
+    let saved = Registry::open_with_host(db.clone(), server.host.clone()).unwrap().comparisons().unwrap();
+    assert_eq!(saved.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["two", "one"]);
+    let prompt = &saved[1].prompts[0];
+    assert_eq!((prompt.choice, prompt.answers[2].text.as_str()), (Some(Choice::Same), "From fixture:c"));
+    assert_eq!((prompt.answers[2].stats.done_reason.as_deref(), prompt.answers[2].stats.eval_count), (Some("length"), Some(84)));
+    registry.delete_comparison("two").unwrap();
+    assert_eq!(registry.comparisons().unwrap().len(), 1);
+
+    // A choice has to name a model that took part, and every model needs an answer.
+    let mut two = Comparison { id: "three".into(), ..comparison.clone() };
+    two.models.pop();
+    assert!(registry.save_comparison(&two).is_err());
+    two.prompts[0].answers.pop();
+    two.prompts[0].choice = Some(Choice::C);
+    assert!(registry.save_comparison(&two).is_err());
+    assert_eq!(registry.comparisons().unwrap().len(), 1);
     let _ = std::fs::remove_file(db);
 }

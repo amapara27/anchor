@@ -23,7 +23,7 @@ export function ModelSelect({
   models,
   profile,
   disabled,
-  disabledId,
+  disabledIds,
   variant = "field",
   label,
   ariaLabel = "Model",
@@ -35,8 +35,8 @@ export function ModelSelect({
   models: LibraryModel[];
   profile?: HardwareProfile | null;
   disabled?: boolean;
-  /** Chosen in a paired slot — offered but not selectable here. */
-  disabledId?: string;
+  /** Chosen in another slot — offered but not selectable here. */
+  disabledIds?: string[];
   variant?: "field" | "pill";
   label?: string;
   ariaLabel?: string;
@@ -65,12 +65,12 @@ export function ModelSelect({
           value: m.id,
           label: m.name,
           group: m.status === "installed" ? "Installed" : "Available to download",
-          disabled: m.id === disabledId,
+          disabled: disabledIds?.includes(m.id),
           meta,
         };
       }),
     // Installed first so the group headings come out in a sensible order.
-    [models, profile, disabledId],
+    [models, profile, disabledIds?.join()],
   );
 
   const sorted = useMemo(

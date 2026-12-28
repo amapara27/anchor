@@ -154,8 +154,8 @@ export interface GenerationStats {
   done_reason?: string;
 }
 
-/** Which side of a two-model comparison an event belongs to. */
-export type Slot = "a" | "b";
+/** Which model of a comparison an event belongs to. */
+export type Slot = "a" | "b" | "c";
 
 /** Lifecycle phase of one model's run within a comparison. */
 export type Phase = "queued" | "loading" | "generating" | "done";
@@ -163,8 +163,7 @@ export type Phase = "queued" | "loading" | "generating" | "done";
 /**
  * One streamed event from the `compare_models` command, mirrored from
  * `anchor_hub::CompareEvent` (serde-tagged on `kind`). Sent over a Tauri
- * `Channel` while the two models run sequentially; the frontend buffers tokens
- * and reveals both responses side-by-side.
+ * `Channel` while the models run one after the other.
  */
 export type CompareEvent =
   /** Download progress while a not-yet-installed model is pulled. */
@@ -177,6 +176,22 @@ export type CompareEvent =
   | { kind: "result"; slot: Slot; response: string; stats: GenerationStats }
   /** The slot failed (pull or generation error); the other slot still runs. */
   | { kind: "failed"; slot: Slot; message: string };
+
+/** One prompt with an answer from every model, mirrored from `anchor_hub::ComparedPrompt`. */
+export interface ComparedPrompt {
+  prompt: string;
+  answers: { text: string; stats: GenerationStats }[];
+  /** The preferred model by place, "same" for no difference, null until judged. */
+  choice: Slot | "same" | null;
+}
+
+/** A saved comparison, mirrored from `anchor_hub::Comparison`. */
+export interface Comparison {
+  id: string;
+  created_ms: number;
+  models: { model: string; digest: string | null }[];
+  prompts: ComparedPrompt[];
+}
 
 // ---------------------------------------------------------------------------
 // Frontend-only enrichment.

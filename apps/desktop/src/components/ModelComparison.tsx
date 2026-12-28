@@ -1,69 +1,65 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
+import type { ComparedPrompt } from "../types";
 import { useModels } from "../lib/useModels";
 import { useComparison } from "../lib/useComparison";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
 import { useFitContext } from "../lib/useFitContext";
-import { formatBytes, formatTokSec, tokensPerSecond } from "../lib/format";
+import { saveComparison, useSavedComparisons } from "../lib/useSavedComparisons";
+import { formatBytes, tokensPerSecond } from "../lib/format";
 import { recordUse } from "../lib/lastUsed";
 import { exportComparison } from "../lib/exportImage";
 import { ModelPicker } from "./ModelPicker";
 import { ComparisonPane } from "./ComparisonPane";
+import { PastComparisons } from "./PastComparisons";
 import { Button } from "./ui/Button";
 import { PlayIcon } from "./icons";
 
 export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
   const { models, loading } = useModels();
   const { profile } = useHardwareProfile();
-  const { a, b, running, run, stop } = useComparison();
+  const { slots, started, digests, running, run, stop } = useComparison();
   const context = useFitContext();
+  const saved = useSavedComparisons();
 
-  const [modelA, setModelA] = useState("");
-  const [modelB, setModelB] = useState("");
+  const [picked, setPicked] = useState(["", ""]);
   const [prompt, setPrompt] = useState("");
+  const [saveError, setSaveError] = useState("");
 
-  const fraction = 1;
   useEffect(() => { onBusy?.(running); }, [running, onBusy]);
 
-  const distinct = modelA !== "" && modelB !== "" && modelA !== modelB;
+  const distinct = picked.every(Boolean) && new Set(picked).size === picked.length;
   const canRun = distinct && prompt.trim().length > 0 && !running;
-  const hasRun = a.phase !== "idle" || b.phase !== "idle";
+  const allDone = slots.length > 0 && slots.every((s) => s.phase === "done");
+  const choice = saved.find((c) => c.id === started?.id)?.prompts[0].choice;
 
-  const aModel = models.find((m) => m.id === modelA);
-  const bModel = models.find((m) => m.id === modelB);
-
-  // Throughput comparison, only once both finished with real stats.
-  const aTok = tokensPerSecond(a.stats);
-  const bTok = tokensPerSecond(b.stats);
-  const bothDone = a.phase === "done" && b.phase === "done" && aTok != null && bTok != null;
-  const fastest: "a" | "b" | null = bothDone ? (aTok! >= bTok! ? "a" : "b") : null;
-
-  const chip = profile?.chip ?? null;
-  const hardware = [chip ?? profile?.model_name, profile?.memory_bytes ? formatBytes(profile.memory_bytes) : null]
+  const hardware = [profile?.chip ?? profile?.model_name, profile?.memory_bytes ? formatBytes(profile.memory_bytes) : null]
     .filter(Boolean)
     .join(" · ");
 
-  // Record use once per completed comparison.
-  const saved = useRef(false);
+  // Record use once per completed comparison: feeds Disk Usage's last-used column.
   useEffect(() => {
-    if (!bothDone) {
-      saved.current = false;
-      return;
-    }
-    if (saved.current) return;
-    saved.current = true;
-    recordUse(modelA); // feeds Disk Usage's last-used column
-    recordUse(modelB);
-  }, [bothDone, modelA, modelB, chip, aTok, bTok, prompt, aModel, bModel]);
+    if (allDone) started?.models.forEach(recordUse);
+  }, [allDone, started]);
+
+  const choose = (choice: ComparedPrompt["choice"]) => {
+    if (!started || !digests) return;
+    setSaveError("");
+    saveComparison({
+      id: started.id,
+      created_ms: started.created_ms,
+      models: started.models.map((model, i) => ({ model, digest: digests[i] })),
+      prompts: [{ prompt: started.prompt, answers: slots.map((s) => ({ text: s.response ?? "", stats: s.stats ?? {} })), choice }],
+    }).catch((e) => setSaveError(String(e)));
+  };
 
   const handleExport = () => {
-    if (!bothDone) return;
-    exportComparison({
-      aName: aModel?.name ?? "Model A",
-      bName: bModel?.name ?? "Model B",
-      aOutput: a.response ?? "",
-      bOutput: b.response ?? "",
-      aTok: aTok!,
-      bTok: bTok!,
+    if (!started) return;
+    void exportComparison({
+      answers: slots.map((s, i) => ({
+        name: models.find((m) => m.id === started.models[i])?.name ?? started.models[i],
+        output: s.response ?? "",
+        tok: tokensPerSecond(s.stats),
+      })),
       hardware,
     });
   };
@@ -73,23 +69,21 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
       {/* Setup */}
       <div className="comparison-setup">
         <div className="flex flex-col items-stretch gap-4 lg:flex-row lg:items-start">
-          <ModelPicker
-            label="Model A"
-            value={modelA}
-            onChange={setModelA}
-            models={models}
-            disabledId={modelB}
-            disabled={running || loading}
-          />
-          <ModelPicker
-            label="Model B"
-            value={modelB}
-            onChange={setModelB}
-            models={models}
-            disabledId={modelA}
-            disabled={running || loading}
-          />
+          {picked.map((id, i) => (
+            <ModelPicker
+              key={i}
+              label={`Model ${"ABC"[i]}`}
+              value={id}
+              onChange={(next) => setPicked((p) => p.map((old, j) => (j === i ? next : old)))}
+              models={models}
+              disabledIds={picked.filter((_, j) => j !== i)}
+              disabled={running || loading}
+            />
+          ))}
         </div>
+        <Button variant="text" className="mt-2 -ml-3" disabled={running} onClick={() => setPicked((p) => (p.length > 2 ? p.slice(0, 2) : [...p, ""]))}>
+          {picked.length > 2 ? "Remove model C" : "Add a model"}
+        </Button>
 
         <div className="mt-4">
           <label
@@ -104,7 +98,7 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
             onChange={(e) => setPrompt(e.target.value)}
             disabled={running}
             rows={3}
-            placeholder="Ask both models the same thing…"
+            placeholder={`Ask ${picked.length > 2 ? "all three" : "both"} models the same thing…`}
             className="scrollbar-slim w-full resize-y rounded-lg border border-hair bg-inset px-3 py-2.5 text-[13px] text-fg transition-colors placeholder:text-fg-subtle hover:border-hair2 focus:border-hair2 focus:outline-none focus:ring-2 focus:ring-accent-line disabled:opacity-60"
           />
         </div>
@@ -112,10 +106,10 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
         <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-fg-subtle">
             Runs one model at a time. Missing models download first.
-            <span className="mt-1 block">Both use the same fixed settings, with randomness off.</span>
+            <span className="mt-1 block">{picked.length > 2 ? "All three" : "Both"} use the same fixed settings, with randomness off.</span>
           </p>
           {running && <Button variant="ghost" onClick={stop}>Stop comparison</Button>}
-          <Button variant="primary" onClick={() => run(modelA, modelB, prompt, context)} disabled={!canRun}>
+          <Button variant="primary" onClick={() => run(picked, prompt, context)} disabled={!canRun}>
             {running ? (
               <>
                 <Spinner /> Comparing…
@@ -130,87 +124,40 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
       </div>
 
       {/* Results */}
-      {hasRun && (
+      {started && (
         <div className="flex flex-col gap-4">
           <div className="flex min-h-8 items-center justify-between">
             <h3 className="text-[15px] font-semibold tracking-tight">Results</h3>
-            {bothDone && fraction >= 1 && (
+            {allDone && (
               <Button variant="ghost" onClick={handleExport}>
                 Export result
               </Button>
             )}
           </div>
-          <div className="grid gap-4 lg:grid-cols-2">
-            <ComparisonPane
-              slotLabel="A"
-              model={aModel}
-              state={a}
-              revealed={true}
-              fraction={fraction}
-              fastest={fastest === "a"}
-            />
-            <ComparisonPane
-              slotLabel="B"
-              model={bModel}
-              state={b}
-              revealed={true}
-              fraction={fraction}
-              fastest={fastest === "b"}
-            />
+          <div className={"grid gap-4 " + (slots.length > 2 ? "lg:grid-cols-3" : "lg:grid-cols-2")}>
+            {slots.map((state, i) => (
+              <ComparisonPane key={i} slotLabel={"ABC"[i]} id={started.models[i]} model={models.find((m) => m.id === started.models[i])} state={state} />
+            ))}
           </div>
 
-          {bothDone && fraction >= 1 && (
-            <ThroughputBar
-              aName={aModel?.name ?? "Model A"}
-              bName={bModel?.name ?? "Model B"}
-              aTok={aTok!}
-              bTok={bTok!}
-            />
+          {allDone && digests && (
+            <div role="group" aria-label="Which answer is better?" className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <h3 className="text-[13px] font-medium text-fg">Which answer is better?</h3>
+              <div className="button-group">
+                {slots.map((_, i) => {
+                  const slot = (["a", "b", "c"] as const)[i];
+                  return <button key={slot} aria-pressed={choice === slot} onClick={() => choose(slot)}>Answer {"ABC"[i]}</button>;
+                })}
+                <button aria-pressed={choice === "same"} onClick={() => choose("same")}>About the same</button>
+              </div>
+              <span className="text-xs text-fg-subtle">{choice ? "Saved in Past comparisons." : "Your choice saves this comparison."}</span>
+              {saveError && <p role="alert" className="text-[13px] text-danger">{saveError}</p>}
+            </div>
           )}
         </div>
       )}
-    </div>
-  );
-}
 
-/** Side-by-side tok/sec bars scaled to the faster model. */
-function ThroughputBar({
-  aName,
-  bName,
-  aTok,
-  bTok,
-}: {
-  aName: string;
-  bName: string;
-  aTok: number;
-  bTok: number;
-}) {
-  const max = Math.max(aTok, bTok) || 1;
-  return (
-    <div className="comparison-setup">
-      <h3 className="text-[13px] font-medium text-fg">Throughput</h3>
-      <div className="mt-3 space-y-3">
-        {[
-          { name: aName, tok: aTok, lead: aTok >= bTok },
-          { name: bName, tok: bTok, lead: bTok > aTok },
-        ].map((row) => (
-          <div key={row.name}>
-            <div className="mb-1 flex items-center justify-between text-xs">
-              <span className="data truncate font-medium text-fg">{row.name}</span>
-              <span className="data text-fg-muted">{formatTokSec(row.tok)}</span>
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-[2px] bg-raised">
-              <div
-                className={[
-                  "h-full rounded-[2px] transition-[width] duration-500 [transition-timing-function:var(--ease-out)]",
-                  row.lead ? "bg-accent" : "bg-hair2",
-                ].join(" ")}
-                style={{ width: `${(row.tok / max) * 100}%` }}
-              />
-            </div>
-          </div>
-        ))}
-      </div>
+      <PastComparisons />
     </div>
   );
 }

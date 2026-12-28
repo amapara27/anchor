@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
-import type { CompareEvent, GenerationStats, PullProgress, Slot } from "../types";
+import type { CompareEvent, GenerationStats, PullProgress } from "../types";
 
 /** Lifecycle of one model's run, frontend-side. Adds "downloading" (driven by
  * pull events) and "idle" to the backend's `Phase`. */
@@ -17,7 +17,7 @@ export interface SlotState {
   phase: SlotPhase;
   /** Real download progress while the model is being pulled. */
   pull?: PullProgress;
-  /** Tokens accumulated as they stream — intentionally NOT shown until reveal. */
+  /** Tokens accumulated as they stream. */
   buffer: string;
   /** Final response text once the slot completes. */
   response?: string;
@@ -25,13 +25,15 @@ export interface SlotState {
   error?: string;
 }
 
-interface ComparisonState {
-  a: SlotState;
-  b: SlotState;
+/** What a run was started with: the pickers and the prompt can change afterwards. */
+export interface ComparisonRun {
+  id: string;
+  created_ms: number;
+  models: string[];
+  prompt: string;
 }
 
-const IDLE_SLOT: SlotState = { phase: "idle", buffer: "" };
-const INITIAL: ComparisonState = { a: IDLE_SLOT, b: IDLE_SLOT };
+const QUEUED: SlotState = { phase: "queued", buffer: "" };
 
 /** A slot has nothing left to do. */
 function isTerminal(phase: SlotPhase): boolean {
@@ -39,9 +41,9 @@ function isTerminal(phase: SlotPhase): boolean {
 }
 
 /** Fold one streamed `CompareEvent` into the per-slot state. */
-function applyEvent(state: ComparisonState, event: CompareEvent): ComparisonState {
-  const key: Slot = event.slot;
-  const cur = state[key];
+function applyEvent(slots: SlotState[], event: CompareEvent): SlotState[] {
+  const index = "abc".indexOf(event.slot);
+  const cur = slots[index];
   let next: SlotState;
   switch (event.kind) {
     case "pull":
@@ -61,63 +63,53 @@ function applyEvent(state: ComparisonState, event: CompareEvent): ComparisonStat
       next = { ...cur, phase: "failed", error: event.message };
       break;
   }
-  return { ...state, [key]: next };
+  return slots.map((slot, i) => (i === index ? next : slot));
 }
 
 /**
- * Owns a single Model Comparison run: wires a Tauri `Channel`, reduces streamed
- * events into per-slot state, and flips `revealed` once both models finish so the
- * page can type both responses out together. Mirrors `useModels`'s channel idiom;
- * a `runId` ref drops late events from a previous/reset run.
+ * Owns a single Model Comparison run: wires a Tauri `Channel` and reduces streamed
+ * events into per-slot state. Mirrors `useModels`'s channel idiom; a `runId` ref
+ * drops late events from a previous run.
  */
 export function useComparison() {
-  const [{ a, b }, setState] = useState<ComparisonState>(INITIAL);
+  const [slots, setSlots] = useState<SlotState[]>([]);
+  const [started, setStarted] = useState<ComparisonRun | null>(null);
+  /** The exact builds that answered; null until the whole run has ended. */
+  const [digests, setDigests] = useState<(string | null)[] | null>(null);
   const [running, setRunning] = useState(false);
-  const [revealed, setRevealed] = useState(false);
   const runId = useRef(0);
 
-  const run = useCallback((modelA: string, modelB: string, prompt: string, numCtx: number) => {
+  const run = useCallback((models: string[], prompt: string, numCtx: number) => {
     const myRun = ++runId.current;
-    setState({ a: { ...IDLE_SLOT, phase: "queued" }, b: { ...IDLE_SLOT, phase: "queued" } });
-    setRevealed(false);
+    setSlots(models.map(() => QUEUED));
+    setStarted({ id: crypto.randomUUID(), created_ms: Date.now(), models, prompt });
+    setDigests(null);
     setRunning(true);
 
     const channel = new Channel<CompareEvent>();
     channel.onmessage = (event) => {
       if (runId.current !== myRun) return; // stale run — ignore
-      setState((s) => applyEvent(s, event));
+      setSlots((s) => applyEvent(s, event));
     };
 
-    invoke("compare_models", { modelA, modelB, prompt, numCtx, onEvent: channel }).catch((e) => {
+    invoke<(string | null)[]>("compare_models", { models, prompt, numCtx, onEvent: channel }).then((found) => {
+      if (runId.current === myRun) setDigests(found);
+    }).catch((e) => {
       if (runId.current !== myRun) return;
       // Command-level failure (e.g. Ollama unreachable): fail whichever slots
       // haven't already reported a per-slot result.
-      const message = String(e);
-      setState((s) => ({
-        a: isTerminal(s.a.phase) ? s.a : { ...s.a, phase: "failed", error: message },
-        b: isTerminal(s.b.phase) ? s.b : { ...s.b, phase: "failed", error: message },
-      }));
+      setSlots((s) => s.map((slot) => (isTerminal(slot.phase) ? slot : { ...slot, phase: "failed", error: String(e) })));
       setRunning(false);
     });
   }, []);
 
-  const reset = useCallback(() => {
-    runId.current++; // invalidate any in-flight run's events
-    setState(INITIAL);
-    setRunning(false);
-    setRevealed(false);
-  }, []);
-
-  // Both models finished → stop running and trigger the simultaneous reveal.
+  // Every model finished → stop running.
   useEffect(() => {
-    if (running && isTerminal(a.phase) && isTerminal(b.phase)) {
-      setRunning(false);
-      setRevealed(true);
-    }
-  }, [running, a.phase, b.phase]);
+    if (running && slots.every((s) => isTerminal(s.phase))) setRunning(false);
+  }, [running, slots]);
 
   const stop = useCallback(() => { void invoke("stop_comparison").catch(e => {
-    setState(s => ({...s, b: {...s.b, error: String(e)}}));
+    setSlots(s => s.map((slot, i) => i === s.length - 1 ? {...slot, error: String(e)} : slot));
   }); }, []);
-  return { a, b, running, revealed, run, reset, stop };
+  return { slots, started, digests, running, run, stop };
 }

@@ -488,6 +488,7 @@ fn label(slot: Slot) -> &'static str {
     match slot {
         Slot::A => "A",
         Slot::B => "B",
+        Slot::C => "C",
     }
 }
 

@@ -9,7 +9,7 @@ Memory fit and speed don't tell you everything about a local model. This page co
 | [Context that fits](#context-that-fits) | How large a context can this model use on my Mac? | **Explore**, a model |
 | [Speed and load time](#speed-and-load-time) | How long does it take to load, and did an update change its speed? | **Explore**, a measured model, and **Benchmark** |
 | [First run and picks](#first-run-and-picks) | Which model should I start with? | **Explore**, **Installed** and **Find** |
-| [Compare](#compare) | Which model answers this prompt better? | **Compare** |
+| [Compare](#compare) | Which model's answer to this prompt do I prefer? | **Compare** |
 | [Model table](#model-table) | Which of my installed models calls tools well and answers long prompts soonest? | **Explore**, **Installed** |
 | [Tool-call check](#tool-call-check) | Can a coding agent rely on this model's tool calls? | **Explore**, an installed model, **Tool calls** |
 | [Long prompts](#long-prompts) | How long until it answers when the prompt is long? | **Explore**, an installed model, **Long prompts** |
@@ -20,7 +20,7 @@ Memory fit and speed don't tell you everything about a local model. This page co
 | [Models from Hugging Face](#models-from-hugging-face) | How do I add a model that isn't in Ollama's library? | **Explore**, **Find**, **Hugging Face** |
 | [Prompt cache limit](#prompt-cache-limit) | Why does Ollama's memory keep growing? | Automatic |
 
-Compare is also in the terminal (`anchor models compare`). The checks, the cut-prompt notes and the copy button are in the desktop app only, and they work on Ollama models.
+Compare is also in the terminal (`anchor models compare`), for two models and without saving. The checks, the cut-prompt notes and the copy button are in the desktop app only, and they work on Ollama models.
 
 The checks run one at a time, keep going when you leave the page, and can be stopped from the bar at the bottom of the window. A stopped run isn't saved. Results stay on your Mac and belong to one exact model build. After a model is updated, Anchor says it has been updated since it was last checked. Nothing reruns by itself.
 
@@ -73,11 +73,16 @@ Press either heading to sort by it, and press it again to go back. Models withou
 
 ## Compare
 
-Compare runs one prompt through two models, one after the other, and shows both answers with the generation speed.
+Compare runs one prompt through two or three models, one after the other, and shows the answers side by side with each model's speed. **Add a model** adds the third.
 
-**How it works.** Both models get the same settings: temperature 0, seed 1, repeat penalty 1, and presence and frequency penalties 0. Without this, each model would use the defaults its publisher chose, and part of the difference would come from those. Thinking is turned off, so you compare answers and not reasoning text.
+Then you say which answer is better, or that they are **About the same**. Your choice saves the comparison under **Past comparisons**, where you can open it to read the answers again or delete it. A comparison you don't judge isn't saved.
 
-**What to keep in mind.** These settings are fair, but they may not be the ones a model does best with. One prompt is also a small sample, so try several of your own before you choose.
+**How it works.** Every model gets the same settings: temperature 0, seed 1, repeat penalty 1, and presence and frequency penalties 0. Without this, each model would use the defaults its publisher chose, and part of the difference would come from those. Thinking is turned off, so you compare answers and not reasoning text. A saved comparison holds the prompt, the answers, the speeds, the time, your choice and the exact build of each model. It stays on your Mac.
+
+**What to keep in mind.**
+- These settings are fair, but they may not be the ones a model does best with.
+- One prompt is a small sample, so try several of your own before you choose.
+- "This answer was cut off" means the answer reached the context limit or you stopped it. Pick a larger context at the top of the page and run it again.
 
 ## Tool-call check
 
