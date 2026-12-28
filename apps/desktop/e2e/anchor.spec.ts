@@ -61,6 +61,15 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'library_tags': return options.variants ? [['8b','q4','4.9GB'],['8b-instruct-q4_K_M','q4','4.9GB'],['8b-instruct-q8_0','q8','8.5GB'],['8b-instruct-fp16','f16','16GB'],['8b-instruct-q3_K_S','q3','3.7GB'],['8b-text-q4_K_M','t4','4.9GB'],['70b','70','43GB']]
             .map(([tag,digest,size])=>({tag:args.name+':'+tag,digest,size,context:'128K',modality:'text'})) : options.library ? [{tag:args.name+':'+args.name.split('-')[1],digest:'build',size:args.name.endsWith('-400b')?'240GB':'4.9GB',context:'128K',modality:'text'}] : [{tag:'fixture-library:8b',digest:'build',size:'4.9GB',context:'128K',modality:'text'}];
           case 'tag_arch': return models[0].arch;
+          case 'hugging_face_repo': {
+            await sleep(150);
+            if(args.input.includes('private')) throw "Anchor can't open this repo. It may be private or need you to accept its terms on Hugging Face.";
+            const version=(file:string,quant:string|null,gb:number,described=true)=>({id:'hf.co/acme/Acme-7B-Instruct-GGUF:'+(quant??file),file,quant,size_bytes:gb*1e9,digest:file,described});
+            return {id:'acme/Acme-7B-Instruct-GGUF',downloads:196077,license:'apache-2.0',updated:'2026-10-08T14:01:10.000Z',params_b:7.2,context_tokens:131072,projector_bytes:0,split:2,skipped:1,
+              versions:[version('Acme-7B-Instruct-Q4_K_M.gguf','Q4_K_M',4.4),version('Acme-7B-Tiny-draft.gguf',null,5,false),version('Acme-7B-Instruct-Q8_0.gguf','Q8_0',7.7),version('Acme-7B-Instruct-F32.gguf','F32',29)],
+              linked:args.input.includes('Q8_0')?'hf.co/acme/Acme-7B-Instruct-GGUF:Q8_0':null};
+          }
+          case 'hugging_face_arch': await sleep(600);return {architecture:'llama',block_count:32,head_count:32,head_count_kv:8,key_length:128,value_length:128};
           case 'list_models': if(state.offline) throw 'Ollama is not reachable'; if(state.missing==='empty') throw "Ollama isn't installed (or couldn't be found). Install it from https://ollama.com to manage local models."; return state.models;
           case 'get_hardware_profile': case 'refresh_hardware_profile': return hardware;
           case 'get_server_status': return {reachable:!state.offline&&!state.missing,installed:!state.missing,version:state.offline||state.missing?null:state.version,host:'http://localhost:11434',local:true,managed:!state.offline&&!state.missing};
@@ -86,10 +95,11 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           }
           case 'stop_chat': state.chatStop=true;return;
           case 'download_model': {
-            emit(args.onEvent,{status:'downloading',total:100,completed:10});await sleep(400);
+            emit(args.onEvent,{status:'downloading',total:100,completed:10});await sleep(args.id.startsWith('hf.co/')?1200:400);
             if(options.failDownload) throw 'Download failed: connection lost';
             if(state.calls.some((c:any)=>c.cmd==='cancel_download'&&c.args.id===args.id)) throw 'cancelled';
-            const p=catalog.find((p:any)=>p.id===args.id);state.models.push({...models[0],id:p.id,name:p.name});return;
+            // Ollama reports no quant for Hugging Face downloads.
+            const p=catalog.find((p:any)=>p.id===args.id);state.models.push({...models[0],...(p?{id:p.id,name:p.name}:{id:args.id,name:args.id,quantization:'unknown'})});return;
           }
           case 'cancel_download': return;
           case 'remove_model': state.models=state.models.filter((m:any)=>m.id!==args.id);return;
@@ -1638,3 +1648,71 @@ test('picks say so when nothing fits',async({page})=>{
   await page.getByRole('tab',{name:'Find',exact:true}).click();
   await expect(page.getByRole('region',{name:'What do you want it for?'})).toContainText('No chat pick fits this Mac at 8K of context.');
 });
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('a Hugging Face repo lists its versions with fit, downloads and installs at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page);
+    const asked=()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd.startsWith('hugging_face')).map((c:any)=>[c.cmd,c.args]));
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    await page.getByRole('button',{name:'Hugging Face',exact:true}).click();
+    const box=page.getByLabel('Paste a Hugging Face link or name');
+    await box.fill('acme/private');
+    expect(await asked(),'nothing is sent while typing').toEqual([]);
+    await box.press('Enter');
+    await expect(page.getByRole('alert')).toHaveText("Anchor can't open this repo. It may be private or need you to accept its terms on Hugging Face.");
+
+    const link='https://huggingface.co/acme/Acme-7B-Instruct-GGUF/blob/main/Acme-7B-Instruct-Q8_0.gguf';
+    await box.fill(link);
+    await page.getByRole('button',{name:'Show versions',exact:true}).click();
+    const list=page.getByRole('region',{name:'Hugging Face versions'});
+    const row=(file:string)=>list.getByRole('button',{name:'Inspect '+file,exact:true});
+    const [q4,tiny,q8,f32]=['Acme-7B-Instruct-Q4_K_M.gguf','Acme-7B-Tiny-draft.gguf','Acme-7B-Instruct-Q8_0.gguf','Acme-7B-Instruct-F32.gguf'];
+    await expect(list).toContainText('196,077 downloads in 30 days · License: apache-2.0 · Updated Oct 8, 2026');
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    // Every verdict is an estimate until the header is read; another model's stays one.
+    await expect(row(q4)).toContainText('(estimate)');
+    await expect(row(q4)).not.toContainText('(estimate)');
+    await expect(row(tiny)).toContainText('(estimate)');
+    expect(await asked()).toEqual([['hugging_face_repo',{input:'acme/private'}],['hugging_face_repo',{input:link}],['hugging_face_arch',{repo:'acme/Acme-7B-Instruct-GGUF',file:q4,digest:q4}]]);
+    expect(await list.getByRole('button',{name:/^Inspect /}).evaluateAll(els=>els.map(el=>el.getAttribute('aria-label')!.slice(8)))).toEqual([q4,tiny,q8,f32]);
+    await expect(row(q8)).toContainText('From your link');
+    await expect(list.getByText('From your link')).toHaveCount(1);
+    await expect(row(q4)).toContainText('Fits at');
+    await expect(row(f32)).toContainText("Won't fit at");
+    await expect(list).toContainText("2 versions are left out: split into several files, which Ollama can't download.");
+    await page.getByLabel('Fit context').selectOption('32768');
+    await expect(row(q4)).toContainText('at 32K');
+    expect(await list.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await page.screenshot({path:test.info().outputPath('hugging-face-'+width+'-'+theme+'.png')});
+
+    // The ordinary download: progress in the row and the Activity bar, and Cancel.
+    const activity=page.getByRole('status',{name:'Activity'});
+    await list.getByRole('button',{name:'Download '+f32,exact:true}).click();
+    await expect(activity).toContainText('hf.co/acme/Acme-7B-Instruct-GGUF:F32: downloading');
+    await row(f32).getByRole('button',{name:'Cancel download',exact:true}).click();
+    await expect(list.getByRole('button',{name:'Download '+f32,exact:true})).toBeVisible();
+
+    await row(q4).click();
+    const inspector=page.getByRole('region',{name:'Model inspector'});
+    const id='hf.co/acme/Acme-7B-Instruct-GGUF:Q4_K_M';
+    await expect(inspector).toContainText('Acme-7B-Instruct-GGUF Q4_K_M');
+    await expect(inspector).not.toContainText('KV cache size is estimated');
+    await inspector.getByRole('button',{name:/^Download · /}).click();
+    await expect(inspector.getByRole('button',{name:'Try model',exact:true})).toBeVisible();
+    await expect(row(q4)).toContainText('Installed');
+
+    // Installed, it is a model like any other, and its quant comes from the tag.
+    await page.getByRole('tab',{name:/^Installed/}).click();
+    const installed=page.getByRole('button',{name:'Inspect '+id,exact:true});
+    await expect(installed.getByText('Q4_K_M',{exact:true})).toBeVisible();
+    await installed.click();
+    await inspector.getByText('Use from other apps',{exact:true}).click();
+    await expect(inspector.getByRole('button',{name:'Create '+id+'-32k',exact:true})).toBeVisible();
+    expect(await inspector.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await page.screenshot({path:test.info().outputPath('hugging-face-installed-'+width+'-'+theme+'.png')});
+    await inspector.getByRole('button',{name:'Try model',exact:true}).click();
+    await expect(page.getByRole('combobox',{name:'Chat model'})).toContainText('Acme-7B-Instruct-GGUF');
+  });
+}

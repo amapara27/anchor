@@ -22,7 +22,7 @@ Running a model locally usually goes: pick one, download several gigabytes, find
 
 It is a native macOS app (and a terminal CLI over the same database) for Apple Silicon. It sits on top of [Ollama](https://ollama.com), plus an optional isolated [MLX-LM](https://github.com/ml-explore/mlx-lm) worker, and follows one story:
 
-1. **Find** a model, from a curated catalog or the whole Ollama library.
+1. **Find** a model, from a curated catalog, the whole Ollama library or a Hugging Face repo.
 2. **Fit** — see whether it will run on this machine, at the context length you want, before downloading.
 3. **Benchmark** — measure decode speed and time to first token on your hardware, on Ollama or MLX.
 4. **Try and compare** — chat with it, or run one prompt through two models side by side.
@@ -56,13 +56,14 @@ See [The CLI](#the-cli) below, or build from source (see [Build from source](#bu
 
 ### Find and fit
 
-Open **Explore** to browse a curated catalog (filter by name, publisher or use case, sorted by what fits this Mac) or the full ollama.com library. Every model shows one verdict — fits, tight, or won't fit — computed from your chip and memory by a single estimator, so the catalog, search, compare picker and chat picker can never disagree.
+Open **Explore** to browse a curated catalog (filter by name, publisher or use case, sorted by what fits this Mac) or the full ollama.com library, or paste a link to a Hugging Face repo. Every model shows one verdict — fits, tight, or won't fit — computed from your chip and memory by a single estimator, so the catalog, search, compare picker and chat picker can never disagree.
 
 - **Guided first run and picks.** From no Ollama to a first answer in three steps. Say whether you want a model for chat, code or documents, and get up to three that fit this Mac, each with its trade-off and a reason.
 - **One context for every verdict.** Pick 2K to 128K in the header and every column, filter and inspector re-judges at that context (capped at the model's own limit).
 - **Full breakdown.** Weights, KV cache, compute buffer and OS reserve before you spend disk or memory finding out the hard way. The KV term is checked against Ollama's own allocations; see [fit methodology](docs/fit-methodology.md).
 - **Per-quant table.** Every published quantization of a model size with its download, estimated RAM and headroom, so you can pick the variant that fits.
 - **Predicted vs observed.** After a measurement, the inspector shows the estimate next to what Ollama actually allocated.
+- **Models from Hugging Face.** Paste a repo's link or name to see its GGUF versions with size and fit, then download one through Ollama.
 - **Larger-context copy.** One click makes a copy of an installed Ollama model that loads with the context you picked, for apps that don't set one. It shares the original's weights, so it takes almost no extra disk space.
 - **Cut prompts.** Shows how much context each loaded model really has, and says when Ollama cut a prompt that didn't fit, which it otherwise does without an error.
 - **Tool-call check.** Asks an installed Ollama model 50 fixed questions and counts the calls that were right, right but the wrong type, or wrong. Every miss shows what was expected and what the model sent. The questions come from the public [BFCL](https://github.com/ShishirPatil/gorilla) set.
@@ -214,7 +215,7 @@ anchor/
 | Storage | SQLite via `rusqlite`, versioned migrations |
 | Hardware | `system_profiler` subprocess |
 
-**Privacy.** All state (registry, chats, benchmark runs) lives in the app's data directory (`~/Library/Application Support/com.anchor.desktop/registry.db`). Inference and stored chats stay local when Ollama uses its default local host; a remote `OLLAMA_HOST` receives your prompts. Downloads, library and metadata requests, update checks and explicit sharing use the network. While you have models installed, opening Explore also reads Ollama's public library page about once a day to look for new models. You can turn that off in Settings. There is no automatic telemetry.
+**Privacy.** All state (registry, chats, benchmark runs) lives in the app's data directory (`~/Library/Application Support/com.anchor.desktop/registry.db`). Inference and stored chats stay local when Ollama uses its default local host; a remote `OLLAMA_HOST` receives your prompts. Downloads, library and metadata requests, update checks and explicit sharing use the network. While you have models installed, opening Explore also reads Ollama's public library page about once a day to look for new models. You can turn that off in Settings. Hugging Face is asked about a repo only when you submit its name, without an account or token. There is no automatic telemetry.
 
 ## Development
 
@@ -246,7 +247,7 @@ Conventions worth knowing before contributing:
 | --- | --- |
 | [Benchmark methodology](docs/benchmark-methodology.md) | Workloads, timing formulas, validation and what has been checked live |
 | [Fit methodology](docs/fit-methodology.md) | How the memory verdict is computed and how accurate it is |
-| [Checking and comparing models](docs/model-tools.md) | Compare, tool-call check, long prompts, early rules, larger-context copies and the prompt cache limit |
+| [Checking and comparing models](docs/model-tools.md) | Hugging Face models, Compare, tool-call check, long prompts, early rules, larger-context copies and the prompt cache limit |
 | [CLI guide](docs/cli-guide.md) | Workspace controls, every command and scripting |
 | [Development](docs/development.md) | The E2E test runner, releasing the app and publishing the CLI |
 
@@ -254,7 +255,6 @@ Conventions worth knowing before contributing:
 
 Items, not promises with dates:
 
-- **Importing models from Hugging Face** straight from a repo.
 - **More inference engines**, starting with direct llama.cpp.
 - **Compact density controls** in chat.
 

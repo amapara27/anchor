@@ -384,6 +384,40 @@ export interface LibraryTag {
   digest: string;
 }
 
+/** A Hugging Face repo's versions, smallest first. Mirrors `anchor_hub::hugging_face::HfRepo`. */
+export interface HfRepo {
+  id: string;
+  /** Over the last 30 days. */
+  downloads: number | null;
+  license: string | null;
+  /** ISO 8601. */
+  updated: string | null;
+  /** Billions of parameters and context limit, for versions marked `described`. */
+  params_b: number | null;
+  context_tokens: number | null;
+  versions: HfVersion[];
+  /** The version a pasted file link or tag names. */
+  linked: string | null;
+  /** Size of the image part, already counted in every version. */
+  projector_bytes: number;
+  /** Versions left out because they are split into several files. */
+  split: number;
+  /** Files left out because of their folder or name. */
+  skipped: number;
+}
+
+/** One version Ollama can pull. Mirrors `anchor_hub::hugging_face::HfVersion`. */
+export interface HfVersion {
+  /** What Ollama pulls, and the name it installs under. */
+  id: string;
+  file: string;
+  quant: string | null;
+  size_bytes: number;
+  digest: string;
+  /** The model Hugging Face describes, so one header covers it. */
+  described: boolean;
+}
+
 /** One stored chat turn. Mirrors `anchor_hub::StoredMessage`. */
 export interface ChatMessage {
   id: string;

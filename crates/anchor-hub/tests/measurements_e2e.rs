@@ -1019,3 +1019,150 @@ fn cut_prompts_are_read_once_from_new_log_lines_only() {
     assert_eq!(log.read_new(&late), [cut(7009)]);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+#[tokio::test]
+async fn hugging_face_repo_lists_what_ollama_can_pull_and_its_ids_work_everywhere() {
+    const ID: &str = "hf.co/Owner/Model-GGUF:Q4_K_M";
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let host = format!("http://127.0.0.1:{port}");
+    // Path, lowercased headers and body of every request.
+    let requests = Arc::new(Mutex::new(Vec::<(String, String, Value)>::new()));
+    let seen = requests.clone();
+    // A header with five entries: version 3, no tensors, then key, type (8 text, 4 u32) and value.
+    let text = |s: &str| { let mut b = (s.len() as u64).to_le_bytes().to_vec(); b.extend_from_slice(s.as_bytes()); b };
+    let mut gguf = b"GGUF".to_vec();
+    gguf.extend(3u32.to_le_bytes());
+    gguf.extend(0u64.to_le_bytes());
+    gguf.extend(5u64.to_le_bytes());
+    gguf.extend(text("general.architecture"));
+    gguf.extend(8u32.to_le_bytes());
+    gguf.extend(text("llama"));
+    for (key, value) in [("block_count", 16u32), ("attention.head_count_kv", 8), ("attention.key_length", 64), ("attention.value_length", 64)] {
+        gguf.extend(text(&format!("llama.{key}")));
+        gguf.extend(4u32.to_le_bytes());
+        gguf.extend(value.to_le_bytes());
+    }
+    let file = |name: &str, size: u64| json!({"rfilename":name,"size":size,"blobId":"b","lfs":{"sha256":format!("sha-{name}"),"size":size,"pointerSize":135}});
+    let whole = json!({"id":"Owner/Model-GGUF","private":false,"gated":false,"downloads":1234,"lastModified":"2026-10-08T14:01:10.000Z","tags":["gguf","license:llama3.2"],
+        "gguf":{"total":3_212_749_888u64,"architecture":"llama","context_length":131072,"totalFileSize":4_000_000_000u64},
+        "siblings":[{"rfilename":"README.md","size":10,"blobId":"b"}, file("Model.fp16.gguf", 16_000_000_000), file("Model.Q8_0.gguf", 8_000_000_000), file("Other-Q8_0.gguf", 7_000_000_000),
+            file("Model.Q4_K_M.gguf", 4_000_000_000), file("Model-Q4_K_L.gguf", 5_000_000_000), file("Model-UD-Q2_K_XL.gguf", 2_000_000_000), file("mmproj-BF16.gguf", 510_000_000), file("mmproj-F16.gguf", 500_000_000), file("imatrix_model.gguf", 5),
+            file("MTP/mtp-Model-Q4_0.gguf", 1_000), file("Model (copy).gguf", 1_000), file("BF16/Model-BF16-00001-of-00002.gguf", 1_000), file("BF16/Model-BF16-00002-of-00002.gguf", 1_000)]});
+    let repo = move |gated: Value, files: Vec<Value>| json!({"id":"Owner/Small","gated":gated,"tags":[],"siblings":files});
+    let parts = [file("Model-Q4_K_M-00001-of-00002.gguf", 5), file("Model-Q4_K_M-00002-of-00002.gguf", 5)];
+    let (single, foldered) = (file("Model-Q4_K_M.gguf", 5), file("a/Model-Q4_K_M.gguf", 5));
+    // The thread blocks in accept and ends with the test process.
+    std::thread::spawn(move || for stream in listener.incoming() {
+        let mut stream = stream.unwrap();
+        let (mut bytes, mut block) = (Vec::new(), [0; 4096]);
+        let (head, body) = loop {
+            let n = stream.read(&mut block).unwrap_or(0);
+            bytes.extend_from_slice(&block[..n]);
+            let Some(i) = bytes.windows(4).position(|w| w == b"\r\n\r\n") else { if n == 0 { break (String::new(), Value::Null) } continue };
+            let head = String::from_utf8_lossy(&bytes[..i]).to_string();
+            let length: usize = head.lines().find_map(|l| l.to_lowercase().strip_prefix("content-length:").map(|v| v.trim().parse().unwrap())).unwrap_or(0);
+            if bytes.len() >= i + 4 + length || n == 0 { break (head, serde_json::from_slice(&bytes[i + 4..]).unwrap_or(Value::Null)); }
+        };
+        let path = head.split_whitespace().nth(1).unwrap_or("").to_string();
+        seen.lock().unwrap().push((path.clone(), head.to_lowercase(), body));
+        let ok = |v: Value| ("200 OK", String::new(), v.to_string().into_bytes());
+        let (status, extra, response) = match path.as_str() {
+            "/api/models/Owner/Model-GGUF?blobs=true" => ok(whole.clone()),
+            // A renamed repo redirects on the same site.
+            "/api/models/Owner/Renamed?blobs=true" => ("307 Temporary Redirect", "Location: /api/models/Owner/Model-GGUF?blobs=true\r\n".into(), vec![]),
+            "/api/models/Owner/Gated?blobs=true" => ok(repo(json!("manual"), vec![single.clone()])),
+            "/api/models/Owner/Weights?blobs=true" => ok(repo(json!(false), vec![json!({"rfilename":"model.safetensors","size":5})])),
+            "/api/models/Owner/Split?blobs=true" => ok(repo(json!(false), parts.to_vec())),
+            "/api/models/Owner/Folders?blobs=true" => ok(repo(json!(false), vec![foldered.clone()])),
+            "/api/models/Owner/Busy?blobs=true" => ("503 Service Unavailable", String::new(), vec![]),
+            "/Owner/Model-GGUF/resolve/main/Model.Q4_K_M.gguf" => ("302 Found", "Location: /cdn/weights\r\n".into(), vec![]),
+            "/Owner/Model-GGUF/resolve/main/Elsewhere.gguf" => ("302 Found", format!("Location: http://localhost:{port}/leak\r\n"), vec![]),
+            "/cdn/weights" => ("206 Partial Content", String::new(), gguf.clone()),
+            "/api/tags" => ok(json!({"models":[{"name":ID,"digest":"build-1","size":4,"details":{"parameter_size":"3.21B","quantization_level":"unknown"}}]})),
+            "/api/show" => ok(json!({"model_info":{}})),
+            "/api/pull" | "/api/create" => ok(json!({"status":"success"})),
+            "/api/delete" => ok(Value::Null),
+            _ => ("401 Unauthorized", String::new(), br#"{"error":"Invalid username or password."}"#.to_vec()),
+        };
+        let _ = write!(stream, "HTTP/1.1 {status}\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n", response.len());
+        let _ = stream.write_all(&response);
+    });
+    let db = std::env::temp_dir().join(format!("anchor-hf-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
+    let registry = Registry::open_with_host(db.clone(), host.clone()).unwrap();
+
+    // Input that names no model repo never leaves the Mac.
+    for input in ["", "model", "https://example.com/Owner/Model-GGUF", "https://huggingface.co/datasets/Owner/Data", "Owner/../secret", "Owner/..", "Own.er/Model", "Owner/Mo del", "Owner/Model/extra"] {
+        let error = registry.hugging_face_repo_at(&host, input).await.unwrap_err().to_string();
+        assert!(error.contains("owner/repo"), "{input}: {error}");
+    }
+    assert!(requests.lock().unwrap().is_empty());
+
+    let found = registry.hugging_face_repo_at(&host, " Owner/Model-GGUF ").await.unwrap();
+    assert_eq!((found.id.as_str(), found.downloads, found.license.as_deref(), found.updated.as_deref()), ("Owner/Model-GGUF", Some(1234), Some("llama3.2"), Some("2026-10-08T14:01:10.000Z")));
+    assert!(near(found.params_b, 3.212749888));
+    assert_eq!((found.context_tokens, found.projector_bytes, found.split, found.skipped, &found.linked), (Some(131072), 500_000_000, 1, 2, &None));
+    // Smallest first, image part included. A quant is the tag only when one file has it and Hugging Face takes it.
+    let versions: Vec<_> = found.versions.iter().map(|v| (v.id.as_str(), v.size_bytes, v.quant.as_deref(), v.described)).collect();
+    assert_eq!(versions, [
+        ("hf.co/Owner/Model-GGUF:Q2_K_XL", 2_500_000_000, Some("Q2_K_XL"), true),
+        (ID, 4_500_000_000, Some("Q4_K_M"), true),
+        ("hf.co/Owner/Model-GGUF:Model-Q4_K_L.gguf", 5_500_000_000, Some("Q4_K_L"), true),
+        ("hf.co/Owner/Model-GGUF:Other-Q8_0.gguf", 7_500_000_000, Some("Q8_0"), false),
+        ("hf.co/Owner/Model-GGUF:Model.Q8_0.gguf", 8_500_000_000, Some("Q8_0"), true),
+        ("hf.co/Owner/Model-GGUF:Model.fp16.gguf", 16_500_000_000, None, false),
+    ]);
+    for (input, linked) in [
+        ("https://huggingface.co/Owner/Model-GGUF", None),
+        ("https://huggingface.co/Owner/Model-GGUF/tree/main", None),
+        ("hf.co/Owner/Model-GGUF/", None),
+        ("Owner/Renamed", None),
+        ("hf.co/Owner/Model-GGUF:q4_k_m", Some(ID)),
+        ("https://huggingface.co/Owner/Model-GGUF/blob/main/Model.Q4_K_M.gguf", Some(ID)),
+        ("https://huggingface.co/Owner/Model-GGUF/resolve/main/Other-Q8_0.gguf?download=true", Some("hf.co/Owner/Model-GGUF:Other-Q8_0.gguf")),
+    ] {
+        let again = registry.hugging_face_repo_at(&host, input).await.unwrap();
+        assert_eq!((again.versions.len(), again.linked.as_deref()), (6, linked), "{input}");
+    }
+    for (input, message) in [("Owner/Missing", "can't open this repo"), ("Owner/Gated", "accept its terms"), ("Owner/Weights", "no GGUF files"),
+        ("Owner/Split", "split into several parts"), ("Owner/Folders", "folders they are in"), ("Owner/Busy", "503")] {
+        let error = registry.hugging_face_repo_at(&host, input).await.unwrap_err().to_string();
+        assert!(error.contains(message), "{input}: {error}");
+    }
+    let offline = registry.hugging_face_repo_at("http://127.0.0.1:1", "Owner/Model-GGUF").await.unwrap_err().to_string();
+    assert!(offline.contains("couldn't reach Hugging Face"), "{offline}");
+
+    // The header comes from a ranged read through the download host, once per content digest.
+    let arch = |file: &'static str, digest: &'static str| { let (registry, host) = (&registry, &host); async move { registry.hugging_face_arch_at(host, "Owner/Model-GGUF", file, digest, 1).await } };
+    let first = arch("Model.Q4_K_M.gguf", "one").await.unwrap().unwrap();
+    assert_eq!((first.architecture.as_deref(), first.block_count, first.head_count_kv), (Some("llama"), Some(16), Some(8)));
+    assert_eq!(arch("Model.Q4_K_M.gguf", "one").await.unwrap(), Some(first));
+    let reads = || requests.lock().unwrap().iter().filter(|(path, head, _)| path == "/cdn/weights" && head.contains("range: bytes=0-1048575")).count();
+    assert_eq!(reads(), 1);
+    arch("Model.Q4_K_M.gguf", "two").await.unwrap();
+    assert_eq!(reads(), 2);
+    // A redirect to any other host is refused, and so is a file name that could leave the repo.
+    assert!(arch("Elsewhere.gguf", "one").await.is_err());
+    let before = requests.lock().unwrap().len();
+    for file in ["../Other/resolve/main/x.gguf", "a/b.gguf", "config.json", "x.gguf?y=.gguf"] { assert!(arch(file, "one").await.is_err(), "{file}"); }
+    assert_eq!(requests.lock().unwrap().len(), before);
+    for (path, head, _) in requests.lock().unwrap().iter() {
+        assert_ne!(path, "/leak");
+        assert!(head.contains("user-agent: anchor/") && !head.contains("authorization:") && !head.contains("cookie:"), "{head}");
+    }
+
+    // The id, slashes and all, works wherever Anchor uses a model name.
+    registry.pull(ID, &AtomicBool::new(false), |_| {}).await.unwrap();
+    assert_eq!(registry.sync().await.unwrap()[0].id, ID);
+    assert!(registry.is_installed(ID).await.unwrap());
+    assert_eq!(ollama::digest_of(&host, ID).await.unwrap().as_deref(), Some("build-1"));
+    assert!(registry.saved_checks().await.unwrap().contains_key(ID));
+    assert!(registry.create_context_copy(ID, &format!("{ID}-32k"), 32768).await.unwrap().created);
+    registry.remove(ID).await.unwrap();
+    assert!(registry.cached_models().unwrap().is_empty());
+    let sent = |path: &str| requests.lock().unwrap().iter().find(|r| r.0 == path).unwrap().2.clone();
+    assert_eq!(sent("/api/pull"), json!({"name":ID,"stream":true}));
+    assert_eq!(sent("/api/create"), json!({"model":format!("{ID}-32k"),"from":ID,"parameters":{"num_ctx":32768}}));
+    assert_eq!(sent("/api/delete"), json!({"name":ID}));
+    let _ = std::fs::remove_file(db);
+}

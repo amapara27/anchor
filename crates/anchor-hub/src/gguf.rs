@@ -181,15 +181,17 @@ fn repository(name: &str) -> String {
     format!("{base}/{name}")
 }
 
+pub(crate) fn client_builder() -> reqwest::ClientBuilder {
+    reqwest::Client::builder().timeout(FETCH_TIMEOUT).user_agent(USER_AGENT)
+}
+
 fn client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(FETCH_TIMEOUT)
-        .user_agent(USER_AGENT)
+    client_builder()
         .build()
         .map_err(|e| Error::Http(e.to_string()))
 }
 
-async fn read_prefix(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
+pub(crate) async fn read_prefix(mut response: reqwest::Response, limit: usize) -> Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(limit);
     while bytes.len() < limit {
         let Some(chunk) = response.chunk().await? else {
@@ -330,17 +332,21 @@ async fn fetch_json(client: &reqwest::Client, name: &str, digest: &str) -> Resul
 }
 
 async fn fetch_header(client: &reqwest::Client, name: &str, digest: &str, tag: &str) -> Result<Map<String, Value>> {
-    let url = format!("{}/blobs/{digest}", repository(name));
+    read_header(client, &format!("{}/blobs/{digest}", repository(name)), tag).await
+}
+
+/// Reads the GGUF header at `url`; `label` names it in errors.
+pub(crate) async fn read_header(client: &reqwest::Client, url: &str, label: &str) -> Result<Map<String, Value>> {
     let mut size = FIRST_CHUNK;
     while size <= MAX_CHUNK {
         let res = client
-            .get(&url)
+            .get(url)
             .header(reqwest::header::RANGE, format!("bytes=0-{}", size - 1))
             .send()
             .await
             .map_err(|e| Error::Http(e.to_string()))?;
         if !res.status().is_success() {
-            return Err(Error::Http(format!("blob {} for {tag}", res.status())));
+            return Err(Error::Http(format!("blob {} for {label}", res.status())));
         }
         // A server can ignore Range and stream the entire model with a 200.
         let body = read_prefix(res, size).await?;
@@ -355,7 +361,7 @@ async fn fetch_header(client: &reqwest::Client, name: &str, digest: &str, tag: &
         }
         size *= 4;
     }
-    Err(Error::Ollama(format!("could not read GGUF header for {tag}")))
+    Err(Error::Ollama(format!("could not read GGUF header for {label}")))
 }
 
 /// An installed model's speculative draft header, read from Ollama's local

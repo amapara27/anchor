@@ -19,6 +19,7 @@ import { ModelPicks } from "./ModelPicks";
 import { SuggestedModels } from "./SuggestedModels";
 import { NewModelsNotice } from "./NewModelsNotice";
 import { BrowsePage } from "./BrowsePage";
+import { HuggingFacePage } from "./HuggingFacePage";
 import { ModelComparison } from "./ModelComparison";
 import { seconds } from "./PromptWaitSection";
 import { Tabs } from "./ui/Tabs";
@@ -78,7 +79,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", onTabChan
   }, [inspecting]);
   const [pendingRemove, setPendingRemove] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [findMode, setFindMode] = useState<"discover" | "browse">("discover");
+  const [findMode, setFindMode] = useState<"discover" | "browse" | "huggingface">("discover");
   const [compared, setCompared] = useState(false);
   const [fitsOnly, setFitsOnly] = useState(false);
   const [sort, setSort] = useState<Sort | null>(null);
@@ -170,8 +171,8 @@ export function ModelsHub({shown, openModel, initialTab = "installed", onTabChan
           {rows.length === 0 && <p className="border-t border-hair px-4 py-8 text-sm text-fg-muted">No models match these filters.</p>}
         </div>)}
       {(tab === "discover" || tab === "browse") && <div>
-        <div className="button-group mb-5">{([['discover','Suggested'],['browse','Ollama library']] as const).map(([mode,label])=><button key={mode} aria-pressed={findMode === mode} onClick={() => setFindMode(mode)}>{label}</button>)}</div>
-        {findMode === "discover" ? <div className="flex flex-col gap-8"><ModelPicks use={use} onUse={setUse} onTry={tryModel} /><SuggestedModels onSelect={select} onTry={tryModel} /></div> : <BrowsePage onTry={tryModel} onSelect={setSelected} selectedTag={selected?.id ?? null} />}
+        <div className="button-group mb-5">{([['discover','Suggested'],['browse','Ollama library'],['huggingface','Hugging Face']] as const).map(([mode,label])=><button key={mode} aria-pressed={findMode === mode} onClick={() => setFindMode(mode)}>{label}</button>)}</div>
+        {findMode === "discover" ? <div className="flex flex-col gap-8"><ModelPicks use={use} onUse={setUse} onTry={tryModel} /><SuggestedModels onSelect={select} onTry={tryModel} /></div> : findMode === "huggingface" ? <HuggingFacePage onSelect={setSelected} onTry={tryModel} selectedId={selected?.id ?? null} /> : <BrowsePage onTry={tryModel} onSelect={setSelected} selectedTag={selected?.id ?? null} />}
       </div>}
       {compared && <div hidden={tab !== "compare"}><ModelComparison onBusy={onCompareBusy} /></div>}
       </div>

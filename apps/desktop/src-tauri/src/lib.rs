@@ -245,6 +245,18 @@ async fn tag_arch(
         .map_err(|e| e.to_string())
 }
 
+/// What Ollama can download from a public Hugging Face repo, given its link or name.
+#[tauri::command]
+async fn hugging_face_repo(app: AppHandle, input: String) -> Result<anchor_hub::hugging_face::HfRepo, String> {
+    registry(&app)?.hugging_face_repo(&input).await.map_err(|e| e.to_string())
+}
+
+/// Like [`tag_arch`], for a file in a Hugging Face repo.
+#[tauri::command]
+async fn hugging_face_arch(app: AppHandle, repo: String, file: String, digest: String) -> Result<Option<anchor_core::ArchMeta>, String> {
+    registry(&app)?.hugging_face_arch(&repo, &file, &digest, now_ms()).await.map_err(|e| e.to_string())
+}
+
 /// Pulls a model via Ollama, streaming progress events back over `on_event`.
 ///
 /// Registers a cancel flag under `id` for the duration, so [`cancel_download`]
@@ -1149,6 +1161,8 @@ pub fn run() {
             list_library,
             library_tags,
             tag_arch,
+            hugging_face_repo,
+            hugging_face_arch,
             download_model,
             cancel_download,
             compare_models,

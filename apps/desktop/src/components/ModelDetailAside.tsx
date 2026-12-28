@@ -66,7 +66,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
   return <div className="flex flex-col gap-5 px-5 pb-5">
     <header className="flex flex-col gap-3">
       <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1"><h2 className="text-lg font-semibold tracking-tight">{model.name}</h2>
+        <div className="min-w-0 flex-1"><h2 className="break-words text-lg font-semibold tracking-tight">{model.name}</h2>
           <p className="data mt-0.5 truncate text-[12px] text-fg-muted">{model.id}</p>
         </div>
         {onClose && <button aria-label="Close model details" onClick={onClose} className="-mr-1 rounded p-1 text-fg-muted transition-colors hover:bg-inset hover:text-fg"><XIcon className="size-4" /></button>}

@@ -83,13 +83,13 @@ export function parseTagParams(tag: string): number | null {
 
 /**
  * Quantization a tag names: `llama3.1:8b-instruct-q8_0` → "Q8_0",
- * `…-fp16` → "F16". Null when the tag doesn't say (a plain `8b` or `latest`),
+ * `…-fp16` → "F16", `hf.co/owner/repo:Model.Q4_K_M.gguf` → "Q4_K_M". Null when the tag doesn't say (a plain `8b` or `latest`),
  * so callers show "unknown" instead of presenting a guess as the quant.
  */
 export function parseTagQuant(tag: string): string | null {
   const suffix = tag.split(":")[1];
   if (!suffix) return null;
-  const m = suffix.match(/(?:^|-)(i?q\d(?:_[a-z0-9]+)*|bf16|fp16|f16|fp32|f32)(?:-|$)/i);
+  const m = suffix.match(/(?:^|[-.])(i?q\d(?:_[a-z0-9]+)*|bf16|fp16|f16|fp32|f32)(?:[-.]|$)/i);
   if (!m) return null;
   return m[1].toUpperCase().replace(/^FP(\d+)$/, "F$1");
 }

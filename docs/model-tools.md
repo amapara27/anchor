@@ -2,7 +2,7 @@
 
 **Updated December 27, 2026**
 
-Memory fit and speed don't tell you everything about a local model. This page covers the parts of Anchor that answer the other questions: which model to start with, which answer you prefer, whether tool calls work, how long a long prompt takes, and how to give other apps a larger context. For each one it says what you get, how it works and where it can mislead you.
+Memory fit and speed don't tell you everything about a local model. This page covers the parts of Anchor that answer the other questions: which model to start with, which answer you prefer, whether tool calls work, how long a long prompt takes, how to give other apps a larger context, and how to add a model that isn't in Ollama's library. For each one it says what you get, how it works and where it can mislead you.
 
 | Feature | Question it answers | Where it is |
 |---|---|---|
@@ -17,6 +17,7 @@ Memory fit and speed don't tell you everything about a local model. This page co
 | [New models](#new-models) | Is there a new model I can run? | **Explore**, **Installed** |
 | [Cut prompts](#cut-prompts) | Did the model see my whole prompt? | The **loaded** button in the title bar, the loaded model in **Explore**, and **Try** |
 | [Larger-context copy](#larger-context-copy) | How do I give another app a larger context? | **Explore**, an installed model, **Use from other apps** |
+| [Models from Hugging Face](#models-from-hugging-face) | How do I add a model that isn't in Ollama's library? | **Explore**, **Find**, **Hugging Face** |
 | [Prompt cache limit](#prompt-cache-limit) | Why does Ollama's memory keep growing? | Automatic |
 
 Compare is also in the terminal (`anchor models compare`). The checks, the cut-prompt notes and the copy button are in the desktop app only, and they work on Ollama models.
@@ -197,6 +198,23 @@ In Try, Anchor also counts the words it sent. Every word takes at least one toke
 - The copy's own page says which context it loads with, such as "Loads with 32K in other apps." An app that asks for its own size still gets that size.
 - If you update the original later, the copy keeps the old weights. Remove it and create it again.
 - Storage counts shared files once under **On disk**, but each model's own size is shown in full. **Not used in Anchor** counts only what removing those models would free.
+
+## Models from Hugging Face
+
+Many models are published on [Hugging Face](https://huggingface.co) but not in Ollama's library. Ollama can run the ones saved as *GGUF*, the file format it uses for model weights. Paste a link to the repo, a link to one of its files, or its name (`owner/repo`). Anchor lists the versions Ollama can download, smallest first, with the size of each and whether it fits this Mac at the context picked at the top of Explore. It also shows downloads, license and last update.
+
+**Download** works as it does for any other model. Afterwards the model is in **Installed** under a name such as `hf.co/bartowski/Llama-3.2-3B-Instruct-GGUF:Q4_K_M`, and works like any other model in Anchor.
+
+**How it works.** When you press **Show versions**, Anchor asks Hugging Face's public API for the repo's file list. It then reads the start of one file, up to 21 MB in total and never the weights, to work out the memory it needs. No account or token is used, and nothing but the repo and file name is sent. Ollama does the download itself.
+
+The part after the colon is the version's *quantization*, meaning how strongly the weights are compressed, such as `Q4_K_M`. If several files in a repo share one, or Hugging Face doesn't recognize it, Anchor uses the full file name instead, so you always get the file you picked.
+
+**What to keep in mind.**
+- A verdict marked **(estimate)** is based on size only. You see it until the file's start has been read, when it can't be read, and for files that look like a different model from the one Hugging Face describes.
+- Versions split into several files are left out, because Ollama can't download them ([issue 5245](https://github.com/ollama/ollama/issues/5245)). Files in folders are left out too: Hugging Face has no dependable name for them.
+- Private repos, and ones that ask you to accept terms, can't be opened.
+- For models that read images, the size includes the extra file Ollama downloads for that. It is close, but can be off when a repo has several.
+- Anyone can publish on Hugging Face. A good fit says nothing about how good the model is, or whether Ollama supports its architecture.
 
 ## Prompt cache limit
 

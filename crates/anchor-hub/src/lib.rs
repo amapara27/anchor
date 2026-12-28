@@ -18,6 +18,7 @@ pub mod bench;
 pub mod chat;
 pub mod db;
 pub mod gguf;
+pub mod hugging_face;
 pub mod library;
 pub mod ollama;
 pub mod prompt_cut;

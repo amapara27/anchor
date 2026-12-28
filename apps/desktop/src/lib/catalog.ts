@@ -1,4 +1,5 @@
 import type { LibraryModel, Model, ModelProfile, ModelSpec } from "../types";
+import { parseTagQuant } from "./format";
 
 const GB = 1024 ** 3;
 
@@ -112,7 +113,8 @@ function enrichSpec(base: ModelSpec, live: Model): ModelSpec {
 function placeholderSpec(m: Model): ModelSpec {
   return {
     params_b: parseParamSize(m.parameter_size) ?? 0,
-    quant: m.quantization ?? "unknown",
+    // Ollama reports "unknown" for Hugging Face downloads; their tag names the quant.
+    quant: (m.quantization !== "unknown" && m.quantization) || parseTagQuant(m.id) || "unknown",
     context_tokens: m.context_tokens ?? 0,
     download_bytes: m.size_bytes ?? 0,
     publisher: m.publisher ?? "Local",
