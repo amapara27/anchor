@@ -280,7 +280,8 @@ export function Select<T extends string = string>({
               );
             })}
           </div>,
-          document.body,
+          // An open modal covers the rest of the page, so its lists have to open inside it.
+          triggerRef.current?.closest("dialog") ?? document.body,
         )}
     </div>
   );

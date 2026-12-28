@@ -1,5 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useId } from "react";
 import { Button } from "./Button";
+import { Dialog } from "./Dialog";
 
 /**
  * In-app confirmation dialog for destructive actions. `window.confirm` is not
@@ -21,36 +22,14 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
-  const panelRef = useRef<HTMLDivElement>(null);
-
-  // Escape cancels; focus the panel on open (a11y: escape-routes + focus).
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
-    };
-    document.addEventListener("keydown", onKey);
-    panelRef.current?.focus();
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, onCancel]);
-
+  const bodyId = useId();
   if (!open) return null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center px-4"
-      role="alertdialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div className="absolute inset-0 bg-black/60" onClick={onCancel} aria-hidden />
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className="relative w-full max-w-sm rounded-[var(--radius-card)] border border-hair2 bg-surface p-5 shadow-overlay outline-none"
-      >
+    <Dialog role="alertdialog" label={title} describedBy={bodyId} onClose={onCancel}>
+      <div className="relative w-full max-w-sm rounded-[var(--radius-card)] border border-hair2 bg-surface p-5 shadow-overlay">
         <h2 className="text-base font-semibold text-fg">{title}</h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">{body}</p>
+        <p id={bodyId} className="mt-1.5 text-sm leading-relaxed text-fg-muted">{body}</p>
         <div className="mt-5 flex justify-end gap-2">
           <Button variant="ghost" onClick={onCancel}>
             Cancel
@@ -64,6 +43,6 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

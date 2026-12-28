@@ -12,6 +12,7 @@ import { renderBenchmarkCard, type BenchmarkCardData } from "../lib/exportImage"
 import { savePng } from "../lib/savePng";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Meta, PageHeader, GhostButton, PrimaryButton } from "./PageHeader";
+import { Dialog } from "./ui/Dialog";
 import { ModelSelect } from "./ui/ModelSelect";
 import { Select } from "./ui/Select";
 import { ScenarioTable, type ScenarioRow } from "./ui/ScenarioTable";
@@ -587,14 +588,6 @@ function ShareCardModal({
   url: string;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   // One predictable name the save dialog pre-fills, rather than a timestamped
   // one nobody can guess at; the dialog is where a different name is chosen.
   const filename = "anchor_benchmark.png";
@@ -602,13 +595,7 @@ function ShareCardModal({
   const tweetUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(tweetText)}`;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center px-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Share benchmark card"
-    >
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden />
+    <Dialog label="Share benchmark card" onClose={onClose}>
       <div className="relative flex w-full max-w-md flex-col gap-4 rounded-[var(--radius-card)] border border-hair2 bg-surface p-5 shadow-overlay">
         <div className="flex items-center justify-between">
           <h2 className="text-base font-semibold text-fg">Share result</h2>
@@ -631,6 +618,6 @@ function ShareCardModal({
           X doesn't accept an attached image via link — download the card first, then drag it into the post.
         </p>
       </div>
-    </div>
+    </Dialog>
   );
 }

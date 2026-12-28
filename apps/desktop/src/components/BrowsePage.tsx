@@ -9,6 +9,7 @@ import { tagFit, tagToLibraryModel } from "../lib/tagFit";
 import { useFitContext } from "../lib/useFitContext";
 import { PageHeader, GhostButton } from "./PageHeader";
 import { ProgressTrack } from "./DownloadProgressBar";
+import { Dialog } from "./ui/Dialog";
 import { CheckIcon, ChevronDownIcon, DownloadIcon, RefreshIcon, SearchIcon, WarningIcon, XIcon } from "./icons";
 
 /** Sorts offered over the listing. */
@@ -485,8 +486,7 @@ function TagRow({
  * Picks one tag from a library model's full tag list, in a bounded, scrollable,
  * filterable overlay instead of an inline accordion — some families (llama3.1,
  * qwen2.5, …) publish 90+ tags, which used to push a page-length block into the
- * row list itself. Chrome mirrors `ConfirmDialog` (backdrop, Escape-to-close,
- * focus-on-open); the scrollable filtered list mirrors `CommandPalette`.
+ * row list itself. The scrollable filtered list mirrors `CommandPalette`.
  */
 function TagPickerDialog({
   entry,
@@ -521,18 +521,12 @@ function TagPickerDialog({
 }) {
   const [filter, setFilter] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!entry) return;
     setFilter("");
-    requestAnimationFrame(() => inputRef.current?.focus());
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [entry, onClose]);
+    inputRef.current?.focus();
+  }, [entry]);
 
   if (!entry) return null;
 
@@ -540,13 +534,8 @@ function TagPickerDialog({
   const filtered = q ? tags?.filter((t) => t.tag.toLowerCase().includes(q)) : tags;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center px-4" role="dialog" aria-modal="true" aria-label={`${entry.name} tags`}>
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden />
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className="relative flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-[var(--radius-card)] border border-hair2 bg-surface shadow-(--shadow-overlay) outline-none"
-      >
+    <Dialog label={`${entry.name} tags`} onClose={onClose}>
+      <div className="relative flex max-h-[80vh] w-full max-w-2xl flex-col overflow-hidden rounded-[var(--radius-card)] border border-hair2 bg-surface shadow-(--shadow-overlay)">
         <div className="flex items-start justify-between gap-3 border-b border-hair px-5 py-4">
           <div className="min-w-0">
             <h2 className="data text-[14px] font-semibold text-fg">{entry.name}</h2>
@@ -608,6 +597,6 @@ function TagPickerDialog({
           ))}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 }

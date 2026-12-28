@@ -21,6 +21,8 @@ export function ResidencyPill({ local, onOpenModel }: {
   const { profile } = useHardwareProfile();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const pillRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   // Nothing loaded and nothing to show — collapse the popover so it can't hang
   // open over an empty list after the last model is evicted.
@@ -30,10 +32,15 @@ export function ResidencyPill({ local, onOpenModel }: {
 
   useEffect(() => {
     if (!open) return;
+    popoverRef.current?.focus();
     const onPointerDown = (e: PointerEvent) => {
       if (!ref.current?.contains(e.target as Node)) setOpen(false);
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      pillRef.current?.focus();
+    };
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKey);
     return () => {
@@ -50,6 +57,7 @@ export function ResidencyPill({ local, onOpenModel }: {
   return (
     <div ref={ref} className="relative">
       <button
+        ref={pillRef}
         type="button"
         disabled={idle}
         onClick={() => setOpen((o) => !o)}
@@ -75,9 +83,11 @@ export function ResidencyPill({ local, onOpenModel }: {
 
       {open && (
         <div
+          ref={popoverRef}
+          tabIndex={-1}
           role="dialog"
           aria-label="Models in memory"
-          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[288px] animate-fade-in rounded-[var(--radius-card)] border border-hair bg-surface p-1.5 shadow-(--shadow-overlay)"
+          className="absolute right-0 top-[calc(100%+8px)] z-50 w-[288px] animate-fade-in outline-none rounded-[var(--radius-card)] border border-hair bg-surface p-1.5 shadow-(--shadow-overlay)"
         >
           {notice && <div className="px-2 pb-2 pt-1 text-[11px] leading-[1.45] text-fg-muted"><PromptCutNotice onOpenModel={openModel} /></div>}
           {!empty && <div className="flex items-center gap-2 px-2 pb-1.5 pt-1">
