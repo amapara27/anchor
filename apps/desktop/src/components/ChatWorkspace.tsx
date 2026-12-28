@@ -59,7 +59,10 @@ function wontFitGivenResidency(
  * trial persists in SQLite (via `useChat`, readable with `anchor chat ls`); the
  * model pill surfaces the hardware fit hint — the moat — for the chosen model.
  */
-export function ChatWorkspace() {
+export function ChatWorkspace({ busyWith }: {
+  /** The run that holds Ollama now, if any. A message sent meanwhile waits for it. */
+  busyWith: string | null;
+}) {
   const { models, loading } = useModels();
   const { profile } = useHardwareProfile();
   const { presets } = usePresets();
@@ -69,8 +72,11 @@ export function ChatWorkspace() {
     activeId,
     messages,
     running,
+    runningIds,
     loadingModel,
     error,
+    unsent,
+    sendFailed,
     create,
     send,
     stop,
@@ -85,6 +91,19 @@ export function ChatWorkspace() {
   // Conversations (or "__new__" for one not yet created) the user has already
   // clicked through a won't-fit warning for — don't re-ask every message.
   const warnedConvos = useRef<Set<string>>(new Set());
+
+  const ahead = busyWith ?? ([...runningIds].some((id) => id !== activeId) ? "the other chat" : null);
+  // Only a message sent while something ran is waiting; a run started later waits for the message.
+  const [queued, setQueued] = useState(false);
+  useEffect(() => { if (!ahead) setQueued(false); }, [ahead]);
+  const reply = messages.at(-1);
+  const started = loadingModel || !!(reply?.role === "assistant" && (reply.content || reply.thinking));
+  const waitingFor = queued && !started ? ahead : null;
+
+  // Take back a message that wasn't sent, unless something new is typed already.
+  useEffect(() => {
+    if (unsent) setInput((now) => (now.trim() ? now : unsent.text));
+  }, [unsent]);
 
   // Default the model once the library loads. `models` is the catalog joined
   // with install state, so it carries entries that aren't installed — picking
@@ -113,9 +132,12 @@ export function ChatWorkspace() {
 
   const doSend = async (text: string) => {
     setInput("");
-    let id = activeId;
-    if (!id) id = (await create(model, presetId)).id;
-    send(id, model, text);
+    setQueued(ahead != null);
+    try {
+      send(activeId ?? (await create(model, presetId)).id, model, text);
+    } catch (e) {
+      sendFailed(text, e);
+    }
   };
 
   const handleSend = async () => {
@@ -153,13 +175,16 @@ export function ChatWorkspace() {
           messages={messages}
           running={running}
           loadingModel={loadingModel}
-          error={error}
+          waitingFor={waitingFor}
           onRegenerate={
-            activeId && model && !running ? (messageId) => void regenerate(activeId, model, messageId) : undefined
+            activeId && model && !running ? (messageId) => { setQueued(ahead != null); void regenerate(activeId, model, messageId); } : undefined
           }
         />
 
         <div className="shrink-0 border-t border-hair bg-canvas px-6 pb-[18px] pt-3.5">
+          {error && (
+            <p role="alert" className="mx-auto mb-3 max-w-[760px] rounded-[9px] border border-danger/40 bg-inset px-3.5 py-3 text-sm text-danger wrap-anywhere">{error}</p>
+          )}
           <Composer
             value={input}
             onChange={setInput}
@@ -168,6 +193,7 @@ export function ChatWorkspace() {
             disabled={!model}
             running={running}
             loadingModel={loadingModel}
+            waitingFor={waitingFor}
           />
           <p className="data mx-auto mt-2.5 max-w-[760px] text-[11px] text-fg-subtle">
             Prompts are sent to your configured Ollama server
@@ -292,14 +318,14 @@ function MessageList({
   messages,
   running,
   loadingModel,
-  error,
+  waitingFor,
   onRegenerate,
 }: {
   model: string;
   messages: ReturnType<typeof useChat>["messages"];
   running: boolean;
   loadingModel: boolean;
-  error?: string;
+  waitingFor: string | null;
   onRegenerate?: (messageId: string) => void;
 }) {
   const { cuts } = useResidency();
@@ -342,6 +368,7 @@ function MessageList({
               message={m}
               streaming={running && last}
               loadingModel={loadingModel}
+              waitingFor={waitingFor}
               cutNote={cutReplyNote(messages, i, cuts)}
               // Only the newest answer: rewinding an earlier one would discard
               // every turn after it, which no button should do by surprise.
@@ -349,9 +376,6 @@ function MessageList({
             />
           );
         })}
-        {error && (
-          <p className="rounded-[9px] border border-danger/40 bg-inset px-3.5 py-3 text-sm text-danger">{error}</p>
-        )}
       </div>
     </div>
   );
@@ -368,6 +392,7 @@ function Composer({
   disabled,
   running,
   loadingModel,
+  waitingFor,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -376,6 +401,7 @@ function Composer({
   disabled: boolean;
   running: boolean;
   loadingModel: boolean;
+  waitingFor: string | null;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   // Grow to fit content, capped so a long paste doesn't eat the thread.
@@ -405,7 +431,7 @@ function Composer({
       />
       <div className="flex items-center gap-2 px-3 pb-2.5 pt-2">
         <span className="data ml-auto text-[10.5px] text-fg-subtle">
-          {running ? (loadingModel ? "loading model…" : "generating…") : <><kbd className="rounded border border-hair px-1 py-px">↩</kbd> send</>}
+          {running ? (waitingFor ? `Waiting for ${waitingFor} to finish` : loadingModel ? "loading model…" : "generating…") : <><kbd className="rounded border border-hair px-1 py-px">↩</kbd> send</>}
         </span>
         {running ? (
           <button

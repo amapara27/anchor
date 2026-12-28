@@ -20,6 +20,8 @@ function useChatState() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [error, setError] = useState<string | undefined>();
+  // A message that never reached the chat, for the composer to take back.
+  const [unsent, setUnsent] = useState<{ text: string } | null>(null);
   // Conversation ids with a generation currently in flight (server-side —
   // backend keeps going regardless of which conversation is on screen).
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set());
@@ -77,17 +79,18 @@ function useChatState() {
     invoke("unload_model", { model }).catch(() => {}); // best-effort
   }, []);
 
-  /** Loads a conversation's persisted messages fresh from the DB — the single
-   *  source of truth for "what's actually there," used both on switch and to
-   *  pick up a generation that finished while the user was looking elsewhere. */
-  const loadMessages = useCallback((id: string) => {
-    invoke<ChatMessage[]>("conversation_messages", { id })
-      .then((list) => {
-        if (activeIdRef.current === id) setMessages(list);
-      })
-      .catch(() => {
-        if (activeIdRef.current === id) setMessages([]);
-      });
+  const sendFailed = useCallback((text: string, reason: unknown) => {
+    setError(String(reason));
+    setUnsent({ text });
+  }, []);
+
+  /** Loads what a finished turn left in the DB, the one source of truth. A turn can
+   *  end before its message was saved, and then the text goes back to the composer. */
+  const settle = useCallback(async (id: string, content: string) => {
+    const list = await invoke<ChatMessage[]>("conversation_messages", { id }).catch(() => []);
+    if (activeIdRef.current !== id) return;
+    setMessages(list);
+    if (!list.slice(-2).some((m) => m.role === "user" && m.content === content)) setUnsent({ text: content });
   }, []);
 
   const create = useCallback(
@@ -128,7 +131,7 @@ function useChatState() {
 
     // Optimistic: the user turn plus an empty assistant turn to stream into.
     // Only meaningful while the user is still looking at this conversation —
-    // a switch away replaces `messages` wholesale via `loadMessages`.
+    // a switch away replaces `messages` wholesale.
     const now = Date.now();
     const streamId = `stream-${now}`;
     const userMsgId = `local-${now}`;
@@ -162,19 +165,13 @@ function useChatState() {
         markLoading(convId, false);
         // Re-fetch rather than patch by id: if the user navigated away and
         // back, the optimistic placeholder this run started with is long
-        // gone from `messages` (replaced by `loadMessages` on the switch),
+        // gone from `messages` (replaced on the switch),
         // so the DB — which now has the persisted reply — is the only
         // reliable source once a run's terminal event arrives.
-        if (isActive) loadMessages(convId);
+        if (isActive) void settle(convId, content);
         reloadConversations(); // title + updated_ms ordering changed
-      } else if (event.kind === "failed") {
-        markRunning(convId, false);
-        markLoading(convId, false);
-        if (isActive) {
-          setError(event.message);
-          loadMessages(convId); // drops the optimistic pair; nothing was persisted for it
-        }
       }
+      // "failed" needs nothing here: `run_chat` rejects right after it, below.
     };
 
     invoke("run_chat", { conversationId: convId, model, content, onEvent: channel }).catch((e) => {
@@ -182,10 +179,10 @@ function useChatState() {
       markLoading(convId, false);
       if (activeIdRef.current === convId) {
         setError(String(e));
-        loadMessages(convId);
+        void settle(convId, content);
       }
     });
-  }, [loadMessages, markRunning, markLoading, reloadConversations]);
+  }, [settle, markRunning, markLoading, reloadConversations]);
 
   /** Re-runs the turn an assistant message belongs to.
    *
@@ -222,6 +219,8 @@ function useChatState() {
     runningIds,
     loadingModel,
     error,
+    unsent,
+    sendFailed,
     create,
     send,
     stop,

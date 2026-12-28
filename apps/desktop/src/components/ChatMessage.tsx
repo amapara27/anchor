@@ -95,6 +95,7 @@ export function ChatMessage({
   message,
   streaming,
   loadingModel,
+  waitingFor,
   cutNote,
   onRegenerate,
 }: {
@@ -102,6 +103,8 @@ export function ChatMessage({
   streaming?: boolean;
   /** The model is still loading into memory — no tokens yet, and not a stall. */
   loadingModel?: boolean;
+  /** The run this turn is queued behind. */
+  waitingFor?: string | null;
   /** Set when Ollama cut the prompt behind this reply. */
   cutNote?: string | null;
   /** Re-runs this turn. Absent while another turn is generating. */
@@ -147,7 +150,7 @@ export function ChatMessage({
         {streaming ? (
           <span className="data flex items-center gap-2 text-[11px] text-fg-subtle">
             <span className="size-[5px] animate-pulse-dot rounded-full bg-accent-text" aria-hidden />
-            {loadingModel ? "loading model into memory" : "generating"}
+            {waitingFor ? `Waiting for ${waitingFor} to finish` : loadingModel ? "loading model into memory" : "generating"}
             <span className="animate-blink text-accent-text">▍</span>
           </span>
         ) : (

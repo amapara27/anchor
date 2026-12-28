@@ -76,6 +76,9 @@ function Workspace() {
     flushSync(() => navigate("chat"));
     document.querySelector<HTMLElement>('textarea[aria-label="Message"]')?.focus();
   };
+  // Runs take turns, so Try can say which one a message is waiting for.
+  const busyWith = benchmarkBusy || quick.running ? "the benchmark" : comparisonBusy ? "the comparison" : promptSets.running ? "the prompt set"
+    : toolCheck.running ? "the tool call check" : ruleCheck.running ? "the early rules check" : promptWait.running ? "the long prompt check" : null;
   const inspectModel = (id: string) => { navigate("models", "installed"); setOpenModel({ id, nonce: Date.now() }); };
   return <div className="flex h-dvh flex-col overflow-hidden">
     <TitleBar onOpenModel={inspectModel} onOpenPalette={() => setPaletteOpen(true)} collapsed={collapsed} onToggleSidebar={() => setCollapsed(v => !v)} />
@@ -101,7 +104,7 @@ function Workspace() {
     {/* Mounted once per tool: navigation never discards a running job or draft. */}
     {Array.from(visited).map(page => <main key={page} hidden={tab !== page} className={tab !== page ? "hidden" : "flex min-h-0 flex-1 overflow-hidden"}>
       {page === "models" ? <ModelsHub shown={tab === "models"} openModel={openModel} initialTab={modelsTab} visit={modelsVisit} onTabChange={setModelsTab} onTry={tryModel} onCompareBusy={setComparisonBusy} onBenchmark={id => { setBenchModel({id, nonce: Date.now()}); navigate("benchmarks"); }} /> :
-       page === "chat" ? <ChatWorkspace /> :
+       page === "chat" ? <ChatWorkspace busyWith={busyWith} /> :
        <div className="scrollbar-slim min-w-0 flex-1 overflow-y-auto"><div className="tool-page">
          {page === "storage" && <StoragePage />}
          {page === "benchmarks" && <BenchmarksPage openModel={benchModel} onBusy={setBenchmarkBusy} onDownloadChange={setMlxDownload} />}
