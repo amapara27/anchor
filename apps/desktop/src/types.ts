@@ -738,6 +738,8 @@ export interface PromptWaitSize {
   next_ms: number;
   /** Null when this Ollama version doesn't report it. */
   next_reused_tokens: number | null;
+  /** Missing on older results and after an answer under 64 tokens. */
+  decode_tps?: number | null;
 }
 
 /** Mirrors `PromptWait` in the same file. */

@@ -4,6 +4,7 @@ import { useModels } from "../lib/useModels";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
 import { formatBytes, formatContext, formatParams } from "../lib/format";
 import { hardwareHint } from "../lib/hint";
+import { fitsUpTo } from "../lib/fitsUpTo";
 import { DEFAULT_CONTEXT } from "../lib/fit";
 import { useFitContext } from "../lib/useFitContext";
 import { DownloadProgressBar } from "./DownloadProgressBar";
@@ -42,14 +43,14 @@ export function SuggestedModels({ onSelect }: { onSelect: (id: string) => void }
       <div className="button-group"><button aria-pressed={fitsOnly} onClick={() => setFitsOnly(v => !v)}>Fits at {formatContext(context)}</button></div>
     </div>
     {rows.length === 0 ? <p className="rounded-card border border-dashed border-hair2 px-4 py-10 text-center text-sm text-fg-muted">No suggested models match.</p> :
-      <div className="row-list">{rows.map(({ model, hint }) => <SuggestedRow key={model.id} model={model} hint={hint} context={context}
+      <div className="row-list">{rows.map(({ model, hint }) => <SuggestedRow key={model.id} model={model} hint={hint} upTo={fitsUpTo(model, profile)} context={context}
         download={downloads[model.id]} onSelect={() => onSelect(model.id)}
         onDownload={() => startDownload(model.id)} onCancel={() => cancelDownload(model.id)} />)}</div>}
   </div>;
 }
 
-function SuggestedRow({ model, hint, context, download, onSelect, onDownload, onCancel }: {
-  model: LibraryModel; hint: ReturnType<typeof hardwareHint>; context: number;
+function SuggestedRow({ model, hint, upTo, context, download, onSelect, onDownload, onCancel }: {
+  model: LibraryModel; hint: ReturnType<typeof hardwareHint>; upTo: string | null; context: number;
   download?: ReturnType<typeof useModels>["downloads"][string];
   onSelect: () => void; onDownload: () => void; onCancel: () => void;
 }) {
@@ -66,7 +67,7 @@ function SuggestedRow({ model, hint, context, download, onSelect, onDownload, on
     <div className="mt-3 flex flex-wrap items-center gap-3">
       <span className="data flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-fg-muted">
         <span>{spec.publisher}</span><Dot /><span>{formatParams(spec.params_b)}</span><Dot /><span>{spec.quant}</span><Dot /><span>{formatContext(spec.context_tokens)} ctx</span><Dot />
-        <span className={"flex items-center gap-1.5 font-sans " + hint.tone}><span className="size-1.5 rounded-full bg-current" aria-hidden />{hint.label} at {formatContext(Math.min(context, spec.context_tokens || context))}</span><Dot />
+        <span title={upTo ?? undefined} className={"flex items-center gap-1.5 font-sans " + hint.tone}><span className="size-1.5 rounded-full bg-current" aria-hidden />{hint.label} at {formatContext(Math.min(context, spec.context_tokens || context))}</span><Dot />
         <span>{hint.fit.breakdown.totalNeededGB.toFixed(1)} GiB est. RAM</span>
         {spec.capabilities.length > 0 && <><Dot /><span className="font-sans">{spec.capabilities.join(", ")}</span></>}
       </span>

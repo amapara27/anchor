@@ -822,7 +822,9 @@ async fn prompt_wait_times_new_and_continued_text_and_drops_sizes_it_cannot_trus
         let total = if ctx == 32768 { ctx } else { words + 10 };
         let cached = match (ctx, messages.len()) { (4096, 3) => total - 20, (16384, 1) => 500, _ => 4 };
         std::thread::sleep(Duration::from_micros((total - cached) * 100));
-        json!({"message":{"role":"assistant","content":"They are about printing."},"done":true,"done_reason":"length","prompt_eval_count":total,"prompt_eval_cached_count":cached})
+        // Only the 4K answer is long enough to give a speed.
+        let written = if ctx == 4096 { 65 } else { 63 };
+        json!({"message":{"role":"assistant","content":"They are about printing."},"done":true,"done_reason":"length","prompt_eval_count":total,"prompt_eval_cached_count":cached,"eval_count":written,"eval_duration":2_000_000_000u64})
     });
     let db = std::env::temp_dir().join(format!("anchor-wait-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
     let registry = Registry::open_with_host(db.clone(), server.host.clone()).unwrap();
@@ -844,7 +846,8 @@ async fn prompt_wait_times_new_and_continued_text_and_drops_sizes_it_cannot_trus
     assert_eq!(order, ["unload", "load 4096", "chat", "chat", "unload", "load 8192", "chat", "chat", "unload", "load 16384", "chat", "unload", "load 32768", "chat", "unload"]);
     let chats: Vec<_> = requests.iter().filter(|r| r.is_object()).collect();
     for r in &chats {
-        assert_eq!(r["options"], json!({"num_ctx":r["options"]["num_ctx"],"temperature":0.0,"num_predict":16}));
+        let cap = if r["messages"].as_array().unwrap().len() == 1 { 16 } else { 128 };
+        assert_eq!(r["options"], json!({"num_ctx":r["options"]["num_ctx"],"temperature":0.0,"num_predict":cap}));
         assert_eq!((&r["think"], &r["stream"]), (&json!(false), &json!(true)));
     }
     let words = |r: &Value| r["messages"][0]["content"].as_str().unwrap().split_whitespace().count() as u64;
@@ -856,8 +859,12 @@ async fn prompt_wait_times_new_and_continued_text_and_drops_sizes_it_cannot_trus
     let (small, unreused) = (&wait.sizes[0], &wait.sizes[1]);
     assert_eq!(small.prompt_tokens, words(chats[0]) + 10, "the engine's count, not an estimate");
     assert!(small.first_ms >= 250.0 && small.next_ms < small.first_ms, "{small:?}");
-    // The next turn adds 11 words and rereads the last 20 tokens.
-    assert_eq!(small.next_reused_tokens, Some(small.prompt_tokens - 9));
+    // The next turn adds 14 words and rereads the last 20 tokens.
+    assert_eq!(small.next_reused_tokens, Some(small.prompt_tokens - 6));
+    // 64 tokens after the first in 2 s; 63 written is too few for a speed.
+    assert_eq!((small.decode_tps, unreused.decode_tps), (Some(32.0), None));
+    let old: anchor_hub::PromptWaitSize = serde_json::from_value(json!({"num_ctx":4096,"prompt_tokens":1,"first_ms":1.0,"next_ms":1.0,"next_reused_tokens":null})).unwrap();
+    assert_eq!(old.decode_tps, None, "results saved without a speed still load");
     assert_eq!(unreused.next_reused_tokens, Some(4), "reading it all again is a real result");
     assert!(unreused.next_ms >= 500.0, "{unreused:?}");
 

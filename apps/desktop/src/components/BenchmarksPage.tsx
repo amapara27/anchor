@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { BenchRepeatsMode, BenchRun, BenchRuntime, BenchSessionSummary, DownloadState, HardwareProfile, LibraryModel, MlxSuiteSummary } from "../types";
 import { invoke } from "@tauri-apps/api/core";
 import { MlxSuiteChecks } from "./MlxMeasurementChecks";
+import { seconds } from "./PromptWaitSection";
 import { useModels } from "../lib/useModels";
 import { useMlxModels } from "../lib/useMlxModels";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
@@ -477,6 +478,7 @@ function LiveRunCard({
       {displayTps != null && <span className="data text-[15px]">{displayTps.toFixed(1)} <span className="text-xs text-fg-muted">{running ? "chunks/s" : "tok/s"}</span></span>}
       {!running && !interrupted && mine && displayTps == null && <span className="data text-[15px]">N/A</span>}
       {!running && !interrupted && mine?.ttft_ms_median != null && <span className="data text-xs text-fg-muted">TTFT {mine.ttft_ms_median.toFixed(0)} ms</span>}
+      {!running && !interrupted && mine?.load_ms != null && <span className="data text-xs text-fg-muted">Load {seconds(mine.load_ms)}</span>}
       <span className="min-w-0 flex-1 text-xs text-fg-muted">{meta}</span>
       {running ? <span className="data text-xs text-fg-muted">{formatElapsed(elapsedMs)}</span> : <ThermalReadout run={mine} />}
     </div>

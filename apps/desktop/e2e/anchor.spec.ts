@@ -44,7 +44,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
       quant:'Q8_0',suite_id:'anchor-scenarios',suite_version:6,prompt_id:'balanced',prompt_version:2,prompt_tokens:896,
       gen_tokens:1024,num_ctx:2048,repeats:1,decode_tps_median:options.noDecode?null:options.measurements?21:32,prefill_tps_median:options.measurements?1000:200,ttft_ms_median:options.measurements?80:100,
       source:'local',updated_at:Date.now(),match_quality:'exact',thermal_label:'sustained',env_start:null,env_end:null,
-      rating:null,review:null,notes:null,resident_bytes:options.residentBytes??(options.variants?1.2*1024**3:null),kv_cache_type:"unknown",flash_attn:null,synced_at:null,
+      rating:null,review:null,notes:null,resident_bytes:options.residentBytes??(options.variants?1.2*1024**3:null),load_ms:options.measurements?2000:null,kv_cache_type:"unknown",flash_attn:null,synced_at:null,
       ollama_version:state.version,prev_decode_tps_median:null,prev_ollama_version:null});
     if(options.measured) state.runs.push(...state.models.map((m:any)=>({...runFor(m.id),id:'measured-'+m.id,decode_tps_median:options.measured})));
     // The backend ranks and headlines the current suite only; history keeps every row.
@@ -135,7 +135,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             for(const size of args.sizes) {emit(args.onEvent,size);for(let i=0;i<40;i++){if(state.waitStop)return null;await sleep(10);}}
             // The second model rereads the chat, fails its larger size and was measured on an older Ollama.
             const rough=args.model===catalog[1].id;
-            const sizes=args.sizes.map((n:number)=>({num_ctx:n,prompt_tokens:Math.round(n*0.8),first_ms:n*1.1,next_ms:rough?n*1.1:420,next_reused_tokens:rough?4:Math.round(n*0.79)}));
+            const sizes=args.sizes.map((n:number)=>({num_ctx:n,prompt_tokens:Math.round(n*0.8),first_ms:n*1.1,next_ms:rough?n*1.1:420,next_reused_tokens:rough?4:Math.round(n*0.79),...(rough?{}:{decode_tps:24})}));
             const wait={model:args.model,digest:'build',ollama_version:rough?'0.11':state.version,finished_ms:Date.now(),
               sizes:rough?sizes.slice(0,1):sizes,failed:rough?["16K: Ollama reused 500 tokens from an earlier prompt, so this isn't a first time. Measure again."]:[]};
             state.promptWaits={...state.promptWaits,[args.model]:wait};return wait;
@@ -1330,5 +1330,49 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(section).toContainText('People landed on July 20, 1969.');
     expect(await section.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await section.screenshot({path:test.info().outputPath('rule-check-'+width+'-'+theme+'.png')});
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('context that fits, load time, long-chat speed and small speed changes at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    // 10 GiB of weights leaves room under the GPU limit up to 16K; the second model has a 16K limit.
+    await boot(page,{measurements:true,installed:[{size_bytes:10*1024**3,arch:llamaArch},{size_bytes:1024**3,context_tokens:16384,arch:llamaArch}]});
+    const inspector=page.getByRole('region',{name:'Model inspector'});
+    const inspect=(i:number)=>page.getByRole('button',{name:'Inspect '+catalog[i].name,exact:true}).click();
+    const fit=inspector.getByRole('region',{name:'Memory fit'});
+    await inspect(1);
+    await expect(fit).toContainText('Runs fully on the GPU up to its 16K limit.');
+    await inspect(0);
+    await expect(fit).toContainText('Runs fully on the GPU up to 16K.');
+    await expect(page.getByLabel('Installed model list').getByTitle('Runs fully on the GPU up to 16K.')).toHaveCount(1);
+
+    await expect(inspector.getByText('Load time',{exact:true})).toHaveCount(0);
+    await inspector.getByRole('button',{name:'Measure',exact:true}).click();
+    await expect(inspector.getByText('Load time',{exact:true})).toBeVisible();
+    await expect(inspector).toContainText('2.0 s');
+
+    const change=(prev:number)=>page.evaluate(prev=>{const r=(window as any).__e2e.runs.at(-1);Object.assign(r,{load_ms:2400,prev_decode_tps_median:prev,prev_ollama_version:'0.10'});window.dispatchEvent(new Event('anchor:measurements'));},prev);
+    await change(19);
+    await expect(inspector).toContainText('2.4 s');
+    await expect(inspector).toContainText('About the same as on Ollama 0.10');
+    await expect(inspector).not.toContainText('% vs Ollama');
+    await change(30);
+    await expect(inspector).toContainText('-30% vs Ollama 0.10');
+    // A stored run without a load time shows none.
+    await page.evaluate(()=>{(window as any).__e2e.runs.at(-1).load_ms=null;window.dispatchEvent(new Event('anchor:measurements'));});
+    await expect(inspector.getByText('Load time',{exact:true})).toHaveCount(0);
+
+    const long=inspector.getByRole('region',{name:'Long prompts'});
+    await long.getByRole('button',{name:'Measure wait',exact:true}).click();
+    await expect(long.getByRole('columnheader',{name:'Speed'})).toBeVisible();
+    await expect(long.getByRole('row',{name:'16K 13,107 18.0 s 0.4 s 24.0'})).toBeVisible();
+    expect(await long.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await inspector.screenshot({path:test.info().outputPath('fits-up-to-'+width+'-'+theme+'.png')});
+
+    await nav(page,'Benchmark').click();
+    await page.getByRole('button',{name:'Run suite',exact:true}).click();
+    await expect(page.getByRole('region',{name:'Benchmark status'})).toContainText(/Load \d+\.\d s/);
   });
 }

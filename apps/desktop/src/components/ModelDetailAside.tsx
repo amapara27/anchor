@@ -3,6 +3,7 @@ import type { BenchRun, DownloadState, HardwareProfile, LibraryModel } from "../
 import { formatBytes, formatContext, formatParams, formatTokSec, parseSize, parseTagParams, parseTagQuant } from "../lib/format";
 import { DEFAULT_CONTEXT, ollamaDefaultContext } from "../lib/fit";
 import { hardwareHint } from "../lib/hint";
+import { fitsUpTo } from "../lib/fitsUpTo";
 import { tagFit, tagToLibraryModel } from "../lib/tagFit";
 import { useLibraryTags } from "../lib/useLibrary";
 import { startQuickMeasure, stopQuickMeasure, useQuickMeasure } from "../lib/useQuickMeasure";
@@ -10,7 +11,7 @@ import { SegmentedBar } from "./ui/SegmentedBar";
 import { CodeBlock } from "./ui/CodeBlock";
 import { ToolCheckSection } from "./ToolCheckSection";
 import { ContextCopySection } from "./ContextCopySection";
-import { PromptWaitSection } from "./PromptWaitSection";
+import { PromptWaitSection, seconds } from "./PromptWaitSection";
 import { RuleCheckSection } from "./RuleCheckSection";
 import { GhostButton, PrimaryButton } from "./PageHeader";
 import { DownloadProgressBar } from "./DownloadProgressBar";
@@ -53,6 +54,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
     {label:"OS reserve", fraction:osReserveGB/availableGB, color:"var(--hair)"},
   ] : [];
   const installed = model.status === "installed";
+  const upTo = fitsUpTo(model, hardware);
   const gpuLimit = hostLocal ? hardware?.gpu_memory_limit_bytes : null;
   const variant = `${model.id}${model.id.includes(":") ? "-" : ":"}${formatContext(fitCtx).toLowerCase()}`;
   const fact = "flex items-baseline justify-between gap-3 py-1.5";
@@ -76,6 +78,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
         <span className={"flex items-center gap-1.5 text-[13px] " + hint.tone}><span className="size-1.5 rounded-full bg-current" aria-hidden />{hint.label} at {formatContext(fitCtx)}</span>
         {fitCtx < context && <span className="text-[12px] text-fg-muted">model limit {formatContext(maxContext)}</span>}
       </div>
+      {upTo && <p className="text-[12px] text-fg-muted">{upTo}</p>}
       {segments.length > 0 && <SegmentedBar segments={segments} height={6} />}
       <p className="text-[12px] text-fg-muted"><span className="data text-fg">{totalNeededGB.toFixed(1)} GiB estimated RAM</span>{hint.tier === "partly_cpu" ? " · Over the GPU memory limit, so part of it runs on the CPU" : availableGB > 0 ? ` · ${hint.fit.headroomGB.toFixed(1)} GiB estimated headroom` : " · Memory capacity unknown"}</p>
       {measured?.resident_bytes != null && measured.resident_bytes >= weightsGB * GIB && <ObservedMemory run={measured} hintModel={hintModel} hardware={hardware} />}
@@ -91,6 +94,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
           : <button disabled={quick.running != null} title={quick.running ? "Another measurement is running" : "Run the headline scenario once on this Mac"} onClick={() => startQuickMeasure(model.id)} className="text-accent-text disabled:text-fg-subtle">{measured ? "Re-measure" : "Measure"}</button>)}
       </dd></div>
       {measured && <VersionNote run={measured} current={ollamaVersion} />}
+      {measured?.load_ms != null && <div className={fact}><dt className="text-fg-muted">Load time</dt><dd className="data text-[12px]">{seconds(measured.load_ms)}</dd></div>}
       {quick.failed?.model === model.id && <p role="alert" className="py-1 text-[12px] text-danger">Measurement failed: {quick.failed.message}</p>}
       <div className={fact}><dt className="text-fg-muted">Publisher</dt><dd className="text-[12px]">{model.spec.publisher}</dd></div>
     </dl>
@@ -144,11 +148,14 @@ function VersionNote({run, current}: {run: BenchRun; current: string | null}) {
   const stale = run.ollama_version && current && run.ollama_version !== current;
   const prev = run.prev_decode_tps_median, now = run.decode_tps_median;
   const change = prev && now ? Math.round((now / prev - 1) * 100) : null;
+  // The same model varies by about 6% between runs, so a small difference is no change.
+  const same = prev && now ? Math.abs(now / prev - 1) < 0.15 : false;
   if (!stale && change == null) return null;
   return <p className="py-1 text-right text-[12px] text-fg-muted">
     {stale && <span className="text-warn">Measured on Ollama {run.ollama_version} (now {current})</span>}
     {stale && change != null && " · "}
-    {change != null && <span className="data">{change > 0 ? "+" : ""}{change}% vs Ollama {run.prev_ollama_version} ({formatTokSec(prev!)})</span>}
+    {change != null && (same ? <span>About the same as on Ollama {run.prev_ollama_version}</span>
+      : <span className="data">{change > 0 ? "+" : ""}{change}% vs Ollama {run.prev_ollama_version} ({formatTokSec(prev!)})</span>)}
   </p>;
 }
 

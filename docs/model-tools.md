@@ -1,11 +1,13 @@
 # Checking and comparing models
 
-**Updated December 26, 2026**
+**Updated December 27, 2026**
 
 Memory fit and speed don't tell you everything about a local model. This page covers the parts of Anchor that answer the other questions: which answer you prefer, whether tool calls work, how long a long prompt takes, and how to give other apps a larger context. For each one it says what you get, how it works and where it can mislead you.
 
 | Feature | Question it answers | Where it is |
 |---|---|---|
+| [Context that fits](#context-that-fits) | How large a context can this model use on my Mac? | **Explore**, a model |
+| [Speed and load time](#speed-and-load-time) | How long does it take to load, and did an update change its speed? | **Explore**, a measured model, and **Benchmark** |
 | [Compare](#compare) | Which model answers this prompt better? | **Compare** |
 | [Model table](#model-table) | Which of my installed models calls tools well and answers long prompts soonest? | **Explore**, **Installed** |
 | [Tool-call check](#tool-call-check) | Can a coding agent rely on this model's tool calls? | **Explore**, an installed model, **Tool calls** |
@@ -17,6 +19,22 @@ Memory fit and speed don't tell you everything about a local model. This page co
 Compare is also in the terminal (`anchor models compare`). The checks and the copy button are in the desktop app only, and they work on Ollama models.
 
 The checks run one at a time, keep going when you leave the page, and can be stopped from the bar at the bottom of the window. A stopped run isn't saved. Results stay on your Mac and belong to one exact model build. After a model is updated, Anchor says it has been updated since it was last checked. Nothing reruns by itself.
+
+## Context that fits
+
+The inspector says, under the fit verdict, how large a context the model can use and still run fully on the GPU, such as "Runs fully on the GPU up to 32K." In the **Installed** table and the suggested list, hold the pointer over the verdict to see the same line.
+
+**How it works.** Anchor runs its [memory estimate](fit-methodology.md) at each context from 2K to 128K, never above the model's own limit. **Fits** and **Tight** both count.
+
+**What to keep in mind.** It is an estimate, not a test load. A line that starts with "About" means the model's details aren't known, so part of the estimate comes from its parameter count. Other apps and loaded models can leave less room.
+
+## Speed and load time
+
+The inspector and the last result on **Benchmark** show how long the model took to load. After an Ollama update, the inspector also compares the new speed with the old one.
+
+**How it works.** The load time is what the runtime reported for the warmup of that run. A speed difference under 15% reads "About the same as on Ollama X", because the same model normally varies by about 6% between runs and sometimes by much more.
+
+**What to keep in mind.** A second load is often faster, because macOS may still hold the file in memory. A run saved without a load time shows none.
 
 ## Model table
 
@@ -70,21 +88,22 @@ Before a model writes its first word, it has to read the whole prompt. A coding 
 
 - **First time:** seconds to the first word when all of the text is new, as when an agent opens a project.
 - **Next turn:** seconds to the first word when the same chat continues, so the model can reuse what it already read.
+- **Speed:** tokens per second while it writes the next answer, at that depth of chat.
 
-**How it works.** For each size, Anchor unloads the model, loads it again at that context, and then sends a prompt that fills about 80% of it. Loading isn't part of the time. The prompt opens with a random number so nothing can be reused from an earlier one. A short second question in the same chat gives the next-turn time. The prompt length shown is the count Ollama reports, not an estimate.
+**How it works.** For each size, Anchor unloads the model, loads it again at that context, and then sends a prompt that fills about 80% of it. Loading isn't part of the time. The prompt opens with a random number so nothing can be reused from an earlier one. A second question in the same chat, answered in a few sentences, gives the next-turn time and the speed. The first token isn't counted in the speed, and an answer under 64 tokens gives none. The prompt length shown is the count Ollama reports, not an estimate.
 
 A size gets no result if Ollama cut the prompt or reused text that should have been new, and Anchor shows the reason. Sizes above the model's own limit, or that don't fit in GPU memory, are left out.
 
 Measured on an M4 with 16 GB, Ollama 0.40.15:
 
-| Model | Context | Prompt tokens | First time | Next turn |
-|---|---:|---:|---:|---:|
-| Qwen 3.5 4B | 4K | 3,384 | 7.5 s | 0.2 s |
-| | 16K | 13,606 | 32.9 s | 0.3 s |
-| | 32K | 27,228 | 76.1 s | 0.3 s |
-| Llama 3.2 3B (Q4_K_M) | 4K | 3,343 | 6.9 s | 0.1 s |
-| | 16K | 13,246 | 39.4 s | 0.2 s |
-| | 32K | 26,389 | 107.2 s | 0.5 s |
+| Model | Context | Prompt tokens | First time | Next turn | Speed |
+|---|---:|---:|---:|---:|---:|
+| Qwen 3.5 4B | 4K | 3,384 | 7.5 s | 0.2 s | @SPEEDS@ |
+| | 16K | 13,606 | 32.9 s | 0.3 s | @SPEEDS@ |
+| | 32K | 27,228 | 76.1 s | 0.3 s | @SPEEDS@ |
+| Llama 3.2 3B (Q4_K_M) | 4K | 3,343 | 6.9 s | 0.1 s | @SPEEDS@ |
+| | 16K | 13,246 | 39.4 s | 0.2 s | @SPEEDS@ |
+| | 32K | 26,389 | 107.2 s | 0.5 s | @SPEEDS@ |
 
 **What to keep in mind.**
 - Each size is measured once. Other apps using the GPU, or a hot Mac, make it slower.
