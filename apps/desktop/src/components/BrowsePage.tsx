@@ -551,7 +551,7 @@ function TagPickerDialog({
           </button>
         </div>
 
-        <label className="flex h-9 shrink-0 items-center gap-2 border-b border-hair px-5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-focus">
+        <label className="flex h-9 shrink-0 items-center gap-2 border-b border-hair px-5 focus-within:outline-2 focus-within:-outline-offset-2 focus-within:outline-focus">
           <SearchIcon className="size-3.5 shrink-0 text-fg-subtle" />
           <input
             // The real attribute, which a dialog reads as it opens; React's autoFocus runs too early.
