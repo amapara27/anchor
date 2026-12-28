@@ -3,11 +3,20 @@ import { invoke } from "@tauri-apps/api/core";
 import type { Comparison } from "../types";
 
 // Saved comparisons, newest first. Module store, like useSavedChecks.
-let state: { list: Comparison[]; /** The one being read. */ openId: string | null } = { list: [], openId: null };
+interface State {
+  list: Comparison[];
+  /** The one being read. */
+  openId: string | null;
+  /** A finished prompt set nobody has opened yet. */
+  readyId: string | null;
+  /** Bring the open one into view as soon as Compare is on screen. */
+  bring: boolean;
+}
+let state: State = { list: [], openId: null, readyId: null, bring: false };
 let started = false;
 const listeners = new Set<() => void>();
 
-function set(next: Partial<typeof state>) {
+function set(next: Partial<State>) {
   state = { ...state, ...next };
   listeners.forEach((l) => l());
 }
@@ -17,7 +26,21 @@ export async function refreshComparisons() {
 }
 
 export function openComparison(openId: string | null) {
-  set({ openId });
+  set({ openId, bring: false, readyId: openId === state.readyId ? null : state.readyId });
+}
+
+/** Marks a finished prompt set as ready to judge; null dismisses it. */
+export function setReady(readyId: string | null) {
+  set({ readyId });
+}
+
+/** Opens the finished set and brings it into view. */
+export function judgeReady() {
+  if (state.readyId) set({ openId: state.readyId, readyId: null, bring: true });
+}
+
+export function broughtComparison() {
+  set({ bring: false });
 }
 
 /** Saves a comparison, replacing an earlier save of the same one. */

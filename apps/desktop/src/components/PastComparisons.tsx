@@ -17,8 +17,8 @@ function summary(c: Comparison) {
   return `${c.models.map(m => m.model).join(", ")} · ${c.set_name ? judgeSet(c).verdict : choiceText(c.models, c.prompts[0].choice)}`;
 }
 
-export function PastComparisons() {
-  const { list, openId } = useSavedComparisons();
+export function PastComparisons({ shown }: { shown: boolean }) {
+  const { list, openId, bring } = useSavedComparisons();
   const [removing, setRemoving] = useState<string | null>(null);
   const [error, setError] = useState("");
   if (list.length === 0) return null;
@@ -38,7 +38,7 @@ export function PastComparisons() {
           </button>
           <button onClick={() => setRemoving(c.id)} className="shrink-0 text-[12px] text-fg-muted transition-colors hover:text-fg">Delete</button>
         </div>
-        {open && c.set_name && <JudgedSet comparison={c} />}
+        {open && c.set_name && <JudgedSet comparison={c} bring={bring && shown} />}
         {open && !c.set_name && <div className="mt-4 flex flex-col gap-4">
           <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{c.prompts[0].prompt}</p>
           <div className={"grid gap-4 " + (c.models.length > 2 ? "lg:grid-cols-3" : "lg:grid-cols-2")}>

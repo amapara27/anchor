@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { Channel, invoke } from "@tauri-apps/api/core";
 import type { PromptSet, ToolCheckProgress } from "../types";
 import { recordUse } from "./lastUsed";
-import { openComparison, refreshComparisons } from "./useSavedComparisons";
+import { refreshComparisons, setReady } from "./useSavedComparisons";
 
 interface State {
   sets: PromptSet[];
@@ -45,7 +45,7 @@ export async function deletePromptSet(id: string) {
   await refresh();
 }
 
-/** Runs a set on two models and opens its answers to be judged. */
+/** Runs a set on two models and marks its answers as ready to judge. */
 export async function runPromptSet(promptSet: PromptSet, models: string[], numCtx: number) {
   if (state.running) return;
   models.forEach(recordUse);
@@ -57,7 +57,7 @@ export async function runPromptSet(promptSet: PromptSet, models: string[], numCt
     const id = await invoke<string | null>("run_prompt_set", { set: promptSet, models, numCtx, onEvent });
     if (id) {
       await refreshComparisons();
-      openComparison(id);
+      setReady(id);
     }
   } catch (e) {
     set({ error: String(e) });

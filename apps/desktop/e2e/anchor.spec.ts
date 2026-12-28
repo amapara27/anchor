@@ -1107,6 +1107,8 @@ for(const width of [800,1100,1440]){
       expect(collisions(items)).toEqual([]);
       for(const text of ['132.4 tok/s','4213 ms','16 s']) expect(items.find(i=>i.text===text),text).toMatchObject({clipped:false,lines:1});
     }
+    // One line, except where two answers share a narrow window.
+    if(width!==1100) expect((await metrics.first().boundingBox())!.height).toBeLessThan(24);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 
@@ -1745,11 +1747,21 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await boot(page,{installed:[{},{},{id:'third:1b',name:'third:1b'}]});
     await nav(page,'Compare').click();
     const ids=[catalog[0].id,catalog[1].id,'third:1b'],run=page.getByRole('button',{name:'Run comparison'});
+    // A disabled Run says what is missing.
+    await expect(run).toBeDisabled();await expect(run).toHaveAccessibleDescription('Choose two models.');
     await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
+    await expect(run).toBeDisabled();await expect(run).toHaveAccessibleDescription('Write a prompt.');
     await page.getByLabel('Prompt',{exact:true}).fill('Explain tides in one paragraph');
     await expect(run).toBeEnabled();
+    // One pair of pickers for both ways to compare; only one prompt takes a third model.
+    await page.getByRole('button',{name:'Prompt set',exact:true}).click();
+    await expect(page.getByRole('combobox',{name:/model$/i})).toHaveCount(2);
+    await expect(page.getByRole('combobox',{name:'Model A model'})).toContainText(catalog[0].name);
+    await expect(page.getByRole('button',{name:'Add a model'})).toHaveCount(0);
+    await page.getByRole('button',{name:'One prompt',exact:true}).click();
+    await expect(page.getByLabel('Prompt',{exact:true})).toHaveValue('Explain tides in one paragraph');
     await page.getByRole('button',{name:'Add a model'}).click();
-    await expect(run).toBeDisabled();
+    await expect(run).toBeDisabled();await expect(run).toHaveAccessibleDescription('Choose three models.');
     await selectModel(page,'Model C model','third:1b');
     await expect(page.getByText('All three use the same fixed settings, with randomness off.')).toBeVisible();
 
@@ -1762,6 +1774,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(question).toHaveCount(0);await expect(past).toHaveCount(0);
 
     await run.click();
+    await expect(page.getByText('Waiting for its turn…').first()).toBeVisible();
     for(const id of ids) await expect(page.getByText('Answer from '+id,{exact:true})).toBeVisible();
     expect(await page.evaluate(()=>(window as any).__e2e.calls.findLast((c:any)=>c.cmd==='compare_models').args.models)).toEqual(ids);
     await expect(page.getByText('This answer was cut off')).toHaveCount(0);
@@ -1804,6 +1817,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     const editor=sets.getByRole('group',{name:'Edit prompt set'}),save=editor.getByRole('button',{name:'Save set'});
     const paste=(n:number,text:string)=>editor.getByLabel('Prompt '+n,{exact:true}).evaluate((el,text)=>{const data=new DataTransfer();data.setData('text',text);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));},text);
 
+    await page.getByRole('button',{name:'Prompt set',exact:true}).click();
     await sets.getByRole('button',{name:'New set'}).click();
     await editor.getByLabel('Set name').fill('Work');
     await expect(save).toBeDisabled();
@@ -1816,15 +1830,17 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await paste(1,'Task 1\nwith a second line\n---\nTask 2\n---\nTask 3\n---\nTask 4\n---\nTask 5');
     await expect(editor.getByLabel('Prompt 1',{exact:true})).toHaveValue('Task 1\nwith a second line');
     await editor.getByRole('button',{name:'Add a prompt'}).click();
+    await expect(editor).toContainText('Use 6 or more prompts for a clear result.');
     await editor.getByLabel('Prompt 6',{exact:true}).fill('Task 6');
+    await expect(editor).not.toContainText('Use 6 or more prompts');
     await editor.screenshot({path:test.info().outputPath('prompt-set-editor-'+width+'-'+theme+'.png')});
     await save.click();
     await expect(sets).toContainText('6 prompts');
 
     // Stop keeps nothing, and a run goes on when you leave the page.
     const run=sets.getByRole('button',{name:'Run set Work'});
-    await expect(run).toBeDisabled();
-    await selectModel(page,'First model',catalog[0].name);await selectModel(page,'Second model',catalog[1].name);
+    await expect(run).toBeDisabled();await expect(run).toHaveAccessibleDescription('Choose two installed models to run a set.');
+    await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
     await run.click();
     await expect(sets.getByRole('status')).toContainText(/Work: Prompt \d of 6, model 1 of 2/);
     await sets.getByRole('button',{name:'Stop',exact:true}).click();
@@ -1833,8 +1849,11 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     const activity=page.getByRole('status',{name:'Activity'});
     await expect(activity).toContainText(/Running Work: Prompt \d of 6, model \d of 2/);
     await expect(activity.getByRole('button',{name:'Stop set'})).toBeVisible();
+    await expect(activity).toContainText('Work is ready to judge');
+    await activity.getByRole('button',{name:'Judge it'}).click();
     await expect(activity).toHaveCount(0);
-    await nav(page,'Compare').click();
+    await expect(past.getByRole('group',{name:'Prompt 1 of 6'})).toBeFocused();
+    await expect(past.getByRole('group',{name:'Prompt 1 of 6'})).toBeInViewport();
     expect(await page.evaluate(()=>(window as any).__e2e.calls.findLast((c:any)=>c.cmd==='run_prompt_set').args.models)).toEqual([first,second]);
 
     // Picks the answer containing `word` on prompt n, wherever it is shown.
@@ -1843,7 +1862,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
       for(const hint of [first,second,'tok/s']) await expect(past).not.toContainText(hint);
       const place=await past.getByRole('region',{name:'Answer 1'}).getByText('Reply alpha').count()?1:2;
       expect(place).toBe(n%2?1:2);
-      await past.getByRole('button',{name:word===null?'About the same':'Answer '+(word==='alpha'?place:3-place),exact:true}).click();
+      await past.getByRole('button',{name:word===null?'About the same':'Answer '+(word==='alpha'?place:3-place)+' is better',exact:true}).click();
     };
     for(const n of [1,2,3]) await judge(n,'alpha');
     await expect(past).toContainText('Prompt 4 of 6.');
@@ -1867,16 +1886,17 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
 
     // 5 to 0 with a tie is not enough, however one-sided it looks.
     await past.getByRole('button',{name:/Work/}).click();
-    await selectModel(page,'First model',catalog[0].name);await selectModel(page,'Second model',catalog[1].name);
+    await page.getByRole('button',{name:'Prompt set',exact:true}).click();
+    await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
     await run.click();
     const latest=past.getByRole('listitem').first();
     await expect(latest).toContainText('Prompt 1 of 6.');
     for(const n of [1,2,3,4,5,6]) {
       await expect(latest).toContainText('Prompt '+n+' of 6.');
-      await latest.getByRole('button',{name:n===6?'About the same':'Answer '+(n%2?2:1),exact:true}).click();
+      await latest.getByRole('button',{name:n===6?'About the same':'Answer '+(n%2?2:1)+' is better',exact:true}).click();
     }
     await expect(latest).toContainText(first+' won 0, '+second+' won 5, 1 about the same.');
-    await expect(latest).toContainText('Too close to call.');
+    await expect(latest).toContainText('Too few to call.');
     await expect(latest).not.toContainText('You preferred');
 
     await sets.getByRole('button',{name:'Edit Work'}).click();
@@ -1887,5 +1907,105 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await page.getByRole('alertdialog').getByRole('button',{name:'Delete',exact:true}).click();
     await expect(run).toHaveCount(0);
     await expect(past.getByRole('listitem')).toHaveCount(2);
+  });
+}
+
+const MARKDOWN='\n\n- one\n- two\n\n```js\nlet tide = 1;\n```';
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('Compare shows Markdown answers, now and when read again at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,{answerExtra:MARKDOWN});await nav(page,'Compare').click();
+    await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
+    await page.getByLabel('Prompt',{exact:true}).fill('Explain tides');
+    await page.getByRole('button',{name:'Run comparison'}).click();
+    const main=page.getByRole('main'),items=main.locator('li',{hasText:/^one$/}),code=main.locator('pre',{hasText:/^let tide = 1;$/});
+    await expect(items).toHaveCount(2);await expect(code).toHaveCount(2);
+    await expect(main).not.toContainText('```');
+    await page.screenshot({path:test.info().outputPath('compare-markdown-'+width+'-'+theme+'.png'),fullPage:true});
+    await main.getByRole('button',{name:'Answer A',exact:true}).click();
+    await main.getByRole('region',{name:'Past comparisons'}).getByRole('button',{name:/Explain tides/}).click();
+    await expect(items).toHaveCount(4);await expect(code).toHaveCount(4);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  });
+
+  test('a finished prompt set comes to you and is judged from the keyboard at '+width,async({page})=>{
+    await page.setViewportSize({width,height:700});
+    await page.addInitScript(theme=>{
+      localStorage.setItem('anchor.theme',theme);
+      localStorage.setItem('e2e.sets',JSON.stringify([{id:'everyday',name:'Everyday questions',prompts:[1,2,3,4,5,6,7].map(n=>'Question '+n)}]));
+    },theme);
+    await boot(page,{answerExtra:MARKDOWN});await nav(page,'Compare').click();
+    await page.getByRole('button',{name:'Prompt set',exact:true}).click();
+    await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
+    const sets=page.getByRole('region',{name:'Prompt sets'}),past=page.getByRole('region',{name:'Past comparisons'}),latest=past.getByRole('listitem').first();
+    const run=sets.getByRole('button',{name:'Run set Everyday questions'}),activity=page.getByRole('status',{name:'Activity'});
+    const prompt=(n:number)=>past.getByRole('group',{name:'Prompt '+n+' of 7'});
+    const choices=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('e2e.comparisons')!).at(-1).prompts.map((p:any)=>p.choice));
+
+    // On Compare it opens by itself, in view and with focus.
+    await run.click();
+    await expect(prompt(1)).toBeFocused();
+    const top=(await prompt(1).boundingBox())!.y;expect(top).toBeGreaterThanOrEqual(0);expect(top).toBeLessThan(350);
+    await expect(activity).toHaveCount(0);
+    await expect(prompt(1).locator('li',{hasText:/^one$/})).toHaveCount(2);
+    await expect(prompt(1)).not.toContainText('```');await expect(prompt(1)).not.toContainText('tok/s');
+    await page.screenshot({path:test.info().outputPath('prompt-set-arrival-'+width+'-'+theme+'.png')});
+
+    // Holding a key judges one prompt, not the ones after it.
+    await page.keyboard.down('1');await expect(prompt(2)).toBeFocused();
+    for(let i=0;i<5;i++) await page.keyboard.down('1');
+    await page.waitForTimeout(300);await page.keyboard.up('1');
+    await expect(prompt(2)).toBeVisible();
+    expect(await choices()).toEqual(['a',null,null,null,null,null,null]);
+    await page.keyboard.press('0');await expect(prompt(3)).toBeFocused();
+
+    // Back shows the earlier choice and lets you change it, then carries on where you were.
+    const back=past.getByRole('button',{name:'Back',exact:true});
+    await back.click();await expect(prompt(2)).toBeFocused();
+    await expect(prompt(2).getByRole('button',{name:'About the same'})).toHaveAttribute('aria-pressed','true');
+    await back.click();await expect(prompt(1)).toBeFocused();await expect(back).toHaveCount(0);
+    await expect(prompt(1).getByRole('button',{name:'Answer 1 is better'})).toHaveAttribute('aria-pressed','true');
+    await page.keyboard.press('2');await expect(prompt(3)).toBeFocused();
+    expect(await choices()).toEqual(['b','same',null,null,null,null,null]);
+    for(const id of [catalog[0].id,catalog[1].id]) await expect(past).not.toContainText(id);
+
+    // Typing a number is not judging.
+    await sets.getByRole('button',{name:'New set'}).click();
+    await sets.getByLabel('Set name').pressSequentially('120');
+    await expect(sets.getByLabel('Set name')).toHaveValue('120');
+    await sets.getByRole('button',{name:'Cancel'}).click();
+    expect((await choices())[2]).toBeNull();
+
+    // Every second prompt shows the second model first, so 1 means a different model.
+    await prompt(3).evaluate(el=>el.scrollIntoView());
+    for(const n of [3,4,5,6]) {await page.keyboard.press('1');await expect(prompt(n+1)).toBeFocused();}
+    await page.keyboard.press('1');
+    await expect(past).toContainText(catalog[0].id+' won 3, '+catalog[1].id+' won 3, 1 about the same.');
+    await expect(past).toContainText('Too close to call.');
+    await expect(past.getByText('Too close to call.')).toBeInViewport();
+    // After that nothing can be changed.
+    const judged=['b','same','a','b','a','b','a'];
+    await page.keyboard.press('2');await page.waitForTimeout(200);
+    expect(await choices()).toEqual(judged);
+    await expect(past.getByRole('button',{name:/is better|Back|About the same/})).toHaveCount(0);
+    await page.screenshot({path:test.info().outputPath('prompt-set-too-close-'+width+'-'+theme+'.png')});
+
+    // Elsewhere the bar keeps it until you open or dismiss it.
+    await run.click();await nav(page,'Settings').click();
+    await expect(activity).toContainText('Everyday questions is ready to judge');
+    await page.screenshot({path:test.info().outputPath('prompt-set-ready-'+width+'-'+theme+'.png')});
+    await nav(page,'Compare').click();
+    await expect(activity).toContainText('Everyday questions is ready to judge');
+    await activity.getByRole('button',{name:'Dismiss'}).click();
+    await expect(activity).toHaveCount(0);await expect(latest).toContainText('Names hidden, 0 of 7 judged');
+
+    // It never takes the keyboard from someone who is typing.
+    await run.click();await sets.getByRole('button',{name:'New set'}).click();
+    await sets.getByLabel('Set name').fill('Next');
+    await expect(activity).toContainText('Everyday questions is ready to judge');
+    await expect(sets.getByLabel('Set name')).toBeFocused();
+    await activity.getByRole('button',{name:'Judge it'}).click();
+    await expect(prompt(1)).toBeFocused();await expect(activity).toHaveCount(0);
   });
 }

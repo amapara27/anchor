@@ -4,24 +4,25 @@ import { useModels } from "../lib/useModels";
 import { useComparison } from "../lib/useComparison";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
 import { useFitContext } from "../lib/useFitContext";
-import { saveComparison, useSavedComparisons } from "../lib/useSavedComparisons";
+import { judgeReady, saveComparison, useSavedComparisons } from "../lib/useSavedComparisons";
 import { usePromptSets } from "../lib/usePromptSets";
 import { formatBytes, tokensPerSecond } from "../lib/format";
 import { recordUse } from "../lib/lastUsed";
 import { exportComparison } from "../lib/exportImage";
 import { ModelPicker } from "./ModelPicker";
 import { ComparisonPane } from "./ComparisonPane";
+import { keyboardTaken } from "./JudgedSet";
 import { PastComparisons } from "./PastComparisons";
 import { PromptSets } from "./PromptSets";
 import { Button } from "./ui/Button";
 import { PlayIcon } from "./icons";
 
-export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
+export function ModelComparison({shown, onBusy}: {/** Whether Compare is on screen; it stays mounted when you leave. */ shown: boolean; onBusy?: (busy: boolean) => void}) {
   const { models, loading } = useModels();
   const { profile } = useHardwareProfile();
   const { slots, started, digests, running, run, stop } = useComparison();
   const context = useFitContext();
-  const { list: saved } = useSavedComparisons();
+  const { list: saved, readyId } = useSavedComparisons();
   const { running: runningSet } = usePromptSets();
 
   const [mode, setMode] = useState<"one" | "set">("one");
@@ -30,6 +31,8 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
   const [saveError, setSaveError] = useState("");
 
   useEffect(() => { onBusy?.(running); }, [running, onBusy]);
+  // A set that finishes while you are here opens at once, unless that would take focus from your typing.
+  useEffect(() => { if (readyId && shown && !keyboardTaken()) judgeReady(); }, [readyId]);
 
   const distinct = picked.every(Boolean) && new Set(picked).size === picked.length;
   const missing = runningSet ? "A prompt set is running."
@@ -176,7 +179,7 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
         </div>
       )}
 
-      <PastComparisons />
+      <PastComparisons shown={shown} />
     </div>
   );
 }

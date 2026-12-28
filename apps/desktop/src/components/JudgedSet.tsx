@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComparedPrompt, Comparison } from "../types";
-import { saveComparison } from "../lib/useSavedComparisons";
+import { broughtComparison, saveComparison } from "../lib/useSavedComparisons";
 import { AnswerText, CutOff, Numbers } from "./ComparisonPane";
+import { Button } from "./ui/Button";
 
 /** The fewest wins that can be clear: 5 to 0 still gives p = 0.0625. */
 export const FEWEST_CLEAR = 6;
@@ -27,8 +28,12 @@ export function judgeSet({ models, prompts }: Comparison) {
   };
 }
 
-/** The answers of one prompt in the order they were judged; `name` labels each by model place. */
-function Answers({ prompt, name }: { prompt: ComparedPrompt; name?: (model: number) => React.ReactNode }) {
+/** Whether a text field, list or dialog has the keyboard, so keys and focus belong there. */
+export const keyboardTaken = () => document.activeElement?.matches("input, textarea, select") === true
+  || document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"], dialog[open]') != null;
+
+/** The answers of one prompt in the order they were judged. `name` labels each by model place and `pick` goes under it. */
+function Answers({ prompt, name, pick }: { prompt: ComparedPrompt; name?: (model: number) => React.ReactNode; pick?: (place: number) => React.ReactNode }) {
   return <>
     <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-fg-muted">{prompt.prompt}</p>
     <div className="grid gap-4 lg:grid-cols-2">{(prompt.swapped ? [1, 0] : [0, 1]).map((model, place) => {
@@ -38,21 +43,61 @@ function Answers({ prompt, name }: { prompt: ComparedPrompt; name?: (model: numb
         <AnswerText text={text} />
         {stats.done_reason === "length" && <CutOff />}
         {name && <Numbers stats={stats} />}
+        {pick && <div className="mt-auto pt-4">{pick(place)}</div>}
       </section>;
     })}</div>
   </>;
 }
 
 /** A prompt set's answers: judged one prompt at a time without names, then the result. */
-export function JudgedSet({ comparison }: { comparison: Comparison }) {
+export function JudgedSet({ comparison, bring }: { comparison: Comparison; /** Scroll here and take focus now. */ bring: boolean }) {
   const { prompts, models } = comparison;
   const [error, setError] = useState("");
-  const index = prompts.findIndex(p => !p.choice);
+  /** An earlier prompt being judged again. */
+  const [back, setBack] = useState<number | null>(null);
+  // Never two saves at once: each writes the whole set, so the later one would undo the other.
+  const saving = useRef(false);
+  const area = useRef<HTMLDivElement>(null);
+  const next = prompts.findIndex(p => !p.choice);
+  const index = next < 0 ? -1 : back ?? next;
+
+  // Every new prompt, and the result, starts at its top with focus on it.
+  const last = useRef(index);
+  useLayoutEffect(() => {
+    if (!bring && last.current === index) return;
+    last.current = index;
+    area.current?.focus({ preventScroll: true });
+    area.current?.scrollIntoView({ block: "start" });
+    if (bring) broughtComparison();
+  }, [bring, index]);
+
+  const choose = (choice: ComparedPrompt["choice"]) => {
+    if (saving.current) return;
+    saving.current = true;
+    setError("");
+    saveComparison({ ...comparison, prompts: prompts.map((p, i) => i === index ? { ...p, choice } : p) })
+      .then(() => setBack(null)).catch(e => setError(String(e))).finally(() => { saving.current = false; });
+  };
+  const places = prompts[index]?.swapped ? (["b", "a"] as const) : (["a", "b"] as const);
+
+  useEffect(() => {
+    if (index < 0) return;
+    const onKey = (e: KeyboardEvent) => {
+      const choice = { 1: places[0], 2: places[1], 0: "same" as const }[e.key];
+      // A held key would judge the next prompt unread.
+      if (!choice || e.repeat || e.metaKey || e.ctrlKey || e.altKey || keyboardTaken()) return;
+      // Nor may a key judge answers on a hidden page or scrolled out of view.
+      const box = area.current!.getBoundingClientRect();
+      if (box.bottom > 0 && box.top < window.innerHeight) choose(choice);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
 
   if (index < 0) {
     const { counts, verdict } = judgeSet(comparison);
     return <div className="mt-4 flex flex-col gap-6">
-      <div className="flex flex-col gap-1 text-sm">
+      <div ref={area} tabIndex={-1} className="flex scroll-mt-4 flex-col gap-1 text-sm">
         <p>{counts}</p>
         <p className="font-medium">{verdict}.</p>
         <p className="text-xs text-fg-muted">This is your preference on your prompts, not a quality score.</p>
@@ -67,23 +112,17 @@ export function JudgedSet({ comparison }: { comparison: Comparison }) {
     </div>;
   }
 
-  const choose = (choice: ComparedPrompt["choice"]) => (e: React.MouseEvent) => {
-    if (e.detail > 1) return; // The second click of a double-click would judge the next prompt unread.
-    setError("");
-    saveComparison({ ...comparison, prompts: prompts.map((p, i) => i === index ? { ...p, choice } : p) }).catch(e => setError(String(e)));
-  };
-  const [first, second] = prompts[index].swapped ? (["b", "a"] as const) : (["a", "b"] as const);
-  return <div className="mt-4 flex flex-col gap-4">
+  const pick = (choice: ComparedPrompt["choice"], key: number, label: string) =>
+    <Button aria-pressed={prompts[index].choice === choice} aria-keyshortcuts={String(key)} className="aria-pressed:bg-raised aria-pressed:ring-hair2"
+      // The second click of a double-click would judge the next prompt unread.
+      onClick={e => { if (e.detail < 2) choose(choice); }}><span aria-hidden className="data text-[12px] text-fg-muted">{key}</span>{label}</Button>;
+  return <div ref={area} role="group" aria-label={`Prompt ${index + 1} of ${prompts.length}`} tabIndex={-1} className="mt-4 flex scroll-mt-4 flex-col gap-4">
     <p className="text-[12px] text-fg-muted">Prompt {index + 1} of {prompts.length}. The order is random for each prompt, and names appear when you have judged them all.</p>
-    <Answers prompt={prompts[index]} />
-    <div role="group" aria-label="Which answer is better?" className="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <h4 className="text-[13px] font-medium">Which answer is better?</h4>
-      <div className="button-group">
-        <button onClick={choose(first)}>Answer 1</button>
-        <button onClick={choose(second)}>Answer 2</button>
-        <button onClick={choose("same")}>About the same</button>
-      </div>
-      {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
+    <Answers prompt={prompts[index]} pick={place => pick(places[place], place + 1, `Answer ${place + 1} is better`)} />
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {pick("same", 0, "About the same")}
+      {index > 0 && <Button variant="text" onClick={() => { if (!saving.current) setBack(index - 1); }}>Back</Button>}
     </div>
+    {error && <p role="alert" className="text-[13px] text-danger">{error}</p>}
   </div>;
 }

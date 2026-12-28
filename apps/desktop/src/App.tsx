@@ -19,6 +19,7 @@ import { useQuickMeasure } from "./lib/useQuickMeasure";
 import { useRuleCheck, useToolCheck } from "./lib/useToolCheck";
 import { usePromptWait } from "./lib/usePromptWait";
 import { progressText, usePromptSets } from "./lib/usePromptSets";
+import { judgeReady, setReady, useSavedComparisons } from "./lib/useSavedComparisons";
 import { TRIAL_PRESET } from "./lib/usePresets";
 
 export default function App() {
@@ -39,6 +40,8 @@ function Workspace() {
   const ruleCheck = useRuleCheck();
   const promptWait = usePromptWait();
   const promptSets = usePromptSets();
+  const compared = useSavedComparisons();
+  const readySet = compared.list.find(c => c.id === compared.readyId);
   const [jobError, setJobError] = useState("");
   const stopJob = (command: string) => { void invoke(command).catch(e=>setJobError(String(e))); };
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -103,7 +106,7 @@ function Workspace() {
        </div></div>}
     </main>)}
     </div>
-    {(Object.keys(downloads).length > 0 || runningIds.size > 0 || comparisonBusy || benchmarkBusy || mlxDownload || quick.running || toolCheck.running || ruleCheck.running || promptWait.running || promptSets.running || jobError) && <div role="status" aria-label="Activity" className="flex shrink-0 flex-wrap gap-4 border-t border-hair bg-chrome px-5 py-2 text-xs">
+    {(Object.keys(downloads).length > 0 || runningIds.size > 0 || comparisonBusy || benchmarkBusy || mlxDownload || quick.running || toolCheck.running || ruleCheck.running || promptWait.running || promptSets.running || readySet || jobError) && <div role="status" aria-label="Activity" className="flex shrink-0 flex-wrap gap-4 border-t border-hair bg-chrome px-5 py-2 text-xs">
       {mlxDownload && <span>Downloading {mlxDownload} <button onClick={() => stopJob("cancel_mlx_download")} className="text-accent-text">Cancel MLX download</button></span>}
       {comparisonBusy && <span>Comparison running <button onClick={() => stopJob("stop_comparison")} className="text-accent-text">Stop comparison</button></span>}
       {(benchmarkBusy || quick.running) && <span>{quick.running && !benchmarkBusy ? `Measuring ${quick.running}` : "Benchmark running"} <button onClick={() => stopJob("stop_benchmark")} className="text-accent-text">Stop benchmark</button></span>}
@@ -111,6 +114,7 @@ function Workspace() {
       {ruleCheck.running && <span>Checking early rules on {ruleCheck.running} <button onClick={() => stopJob("stop_rule_check")} className="text-accent-text">Stop rules check</button></span>}
       {promptWait.running && <span>Measuring long prompts on {promptWait.running} <button onClick={() => stopJob("stop_prompt_wait")} className="text-accent-text">Stop measuring</button></span>}
       {promptSets.running && <span>Running {promptSets.running}: {progressText(promptSets.progress)} <button onClick={() => stopJob("stop_comparison")} className="text-accent-text">Stop set</button></span>}
+      {readySet && <span>{readySet.set_name} is ready to judge <button onClick={() => { navigate("models", "compare"); judgeReady(); }} className="text-accent-text">Judge it</button> <button onClick={() => setReady(null)} className="text-accent-text">Dismiss</button></span>}
       {jobError && <span role="alert">{jobError}<button onClick={()=>setJobError("")}>Dismiss</button></span>}
       {Object.values(downloads).map(d => <span key={d.modelId} className="flex items-center gap-2">{d.modelId}: {d.error ?? d.status}
         {d.status === "downloading" && <button onClick={() => cancelDownload(d.modelId)} className="text-accent-text">Cancel download</button>}</span>)}

@@ -174,7 +174,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", onTabChan
         <div className="button-group mb-5">{([['discover','Suggested'],['browse','Ollama library'],['huggingface','Hugging Face']] as const).map(([mode,label])=><button key={mode} aria-pressed={findMode === mode} onClick={() => setFindMode(mode)}>{label}</button>)}</div>
         {findMode === "discover" ? <div className="flex flex-col gap-8"><ModelPicks use={use} onUse={setUse} onTry={tryModel} /><SuggestedModels onSelect={select} onTry={tryModel} /></div> : findMode === "huggingface" ? <HuggingFacePage onSelect={setSelected} onTry={tryModel} selectedId={selected?.id ?? null} /> : <BrowsePage onTry={tryModel} onSelect={setSelected} selectedTag={selected?.id ?? null} />}
       </div>}
-      {compared && <div hidden={tab !== "compare"}><ModelComparison onBusy={onCompareBusy} /></div>}
+      {compared && <div hidden={tab !== "compare"}><ModelComparison shown={shown && tab === "compare"} onBusy={onCompareBusy} /></div>}
       </div>
       {active && tab !== "compare" && <section ref={inspectorRef} tabIndex={-1} aria-label="Model inspector" className="model-inspector">
         <ModelDetailAside key={active.id} onClose={closeInspector} model={active} context={fitCtx} measured={measurements[active.id]}

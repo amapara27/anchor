@@ -10,7 +10,7 @@ Memory fit and speed don't tell you everything about a local model. This page co
 | [Speed and load time](#speed-and-load-time) | How long does it take to load, and did an update change its speed? | **Explore**, a measured model, and **Benchmark** |
 | [First run and picks](#first-run-and-picks) | Which model should I start with? | **Explore**, **Installed** and **Find** |
 | [Compare](#compare) | Which model's answer to this prompt do I prefer? | **Compare** |
-| [Prompt sets](#prompt-sets) | Which of two models do I prefer when I can't see the names? | **Compare**, **Prompt sets** |
+| [Prompt sets](#prompt-sets) | Which of two models do I prefer when I can't see the names? | **Compare**, **Prompt set** |
 | [Model table](#model-table) | Which of my installed models calls tools well and answers long prompts soonest? | **Explore**, **Installed** |
 | [Tool-call check](#tool-call-check) | Can a coding agent rely on this model's tool calls? | **Explore**, an installed model, **Tool calls** |
 | [Long prompts](#long-prompts) | How long until it answers when the prompt is long? | **Explore**, an installed model, **Long prompts** |
@@ -74,7 +74,7 @@ Press either heading to sort by it, and press it again to go back. Models withou
 
 ## Compare
 
-Compare runs one prompt through two or three models, one after the other, and shows the answers side by side with each model's speed. **Add a model** adds the third.
+Choose the models at the top of the page, then **One prompt** or [**Prompt set**](#prompt-sets). With one prompt, Compare asks two or three models, one after the other, and shows the answers side by side with each model's speed. **Add a model** adds the third.
 
 Then you say which answer is better, or that they are **About the same**. Your choice saves the comparison under **Past comparisons**, where you can open it to read the answers again or delete it. A comparison you don't judge isn't saved.
 
@@ -90,12 +90,13 @@ Then you say which answer is better, or that they are **About the same**. Your c
 
 It is easy to prefer an answer because of the name above it. A prompt set takes the names away. You write 1 to 20 of your own prompts, run them on two installed models, and pick the better answer to each one without knowing which model wrote it.
 
-1. **New set**: give it a name and one box per prompt. To add several at once, paste them with a line of `---` between them.
-2. **Run set** asks the first model every prompt and then the second, so each model loads once. It keeps going when you leave the page. A stopped run keeps nothing.
-3. For each prompt, pick **Answer 1**, **Answer 2** or **About the same**. You can leave halfway and carry on later from **Past comparisons**.
-4. After the last one you see the counts and which model wrote every answer.
+1. Choose two installed models at the top of the page and press **Prompt set**.
+2. **New set**: give it a name and one box per prompt. To add several at once, paste them with a line of `---` between them. Use 6 or more prompts for a clear result.
+3. **Run set** asks the first model every prompt and then the second, so each model loads once. It keeps going when you leave the page. A stopped run keeps nothing. When it finishes, the first prompt to judge opens. If you are on another page or typing, the bar at the bottom says the set is ready, with **Judge it**.
+4. For each prompt, press **Answer 1 is better**, **Answer 2 is better** or **About the same**, or the keys 1, 2 and 0. **Back** returns to the previous prompt so you can change it. You can leave halfway and carry on later from **Past comparisons**.
+5. After the last one you see the counts and which model wrote every answer. Your choices can't be changed after that.
 
-**How it works.** The settings are the same as in [Compare](#compare), at the context picked at the top of the page, except that an answer stops at 4,096 tokens. Otherwise a model that repeats itself would hold up the whole set. The order of the two answers is drawn at random for each prompt, and no name or speed is shown until all are judged. The result says you preferred a model only if a split that uneven would be unlikely by chance: a two-sided sign test on the wins and losses, with ties left out, has to give p < 0.05. Otherwise it is **Too close to call**. With few prompts that takes a lopsided result:
+**How it works.** The settings are the same as in [Compare](#compare), at the context picked at the top of the page, except that an answer stops at 4,096 tokens. Otherwise a model that repeats itself would hold up the whole set. The order of the two answers is drawn at random for each prompt, and no name or speed is shown until all are judged. The result says you preferred a model only if a split that uneven would be unlikely by chance: a two-sided sign test on the wins and losses, with ties left out, has to give p < 0.05. Otherwise it is **Too close to call**, or **Too few to call** when fewer than 6 prompts have a winner, because then no split is clear. With few prompts that takes a lopsided result:
 
 | Prompts with a winner | Smallest clear result |
 |---:|---:|
@@ -109,7 +110,7 @@ The sets, the answers and your choices stay on your Mac. Deleting a set leaves i
 
 **What to keep in mind.**
 - The result is your preference on your prompts, not a quality score. Other prompts can give another result.
-- **Too close to call** doesn't mean the models are equally good. It means these prompts didn't show a clear difference.
+- **Too close to call** and **Too few to call** don't mean the models are equally good. It means these prompts didn't show a clear difference.
 - You may still recognize a model by the way it writes.
 - An answer that reached 4,096 tokens is marked as cut off while you judge, because you would see it end early anyway.
 
