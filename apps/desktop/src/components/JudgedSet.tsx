@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ComparedPrompt, Comparison } from "../types";
+import { layerOpen } from "../lib/layerOpen";
 import { broughtComparison, saveComparison } from "../lib/useSavedComparisons";
 import { AnswerText, CutOff, Numbers } from "./ComparisonPane";
 import { Button } from "./ui/Button";
@@ -30,7 +31,7 @@ export function judgeSet({ models, prompts }: Comparison) {
 
 /** Whether a text field, list or dialog has the keyboard, so keys and focus belong there. */
 export const keyboardTaken = () => document.activeElement?.matches("input, textarea, select") === true
-  || document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"], dialog[open]') != null;
+  || layerOpen();
 
 /** The answers of one prompt in the order they were judged. `name` labels each by model place and `pick` goes under it. */
 function Answers({ prompt, name, pick }: { prompt: ComparedPrompt; name?: (model: number) => React.ReactNode; pick?: (place: number) => React.ReactNode }) {
