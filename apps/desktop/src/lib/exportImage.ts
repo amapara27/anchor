@@ -230,7 +230,7 @@ function buildBenchmarkCard(d: BenchmarkCardData): HTMLElement {
   const bottom = el("div", { display: "flex", alignItems: "flex-end", gap: "76px" });
 
   const decodeCol = el("div", { flex: "none" });
-  const decodeSub = [d.suiteLabel, d.ttftMs != null && `${d.ttftMs.toFixed(0)} ms TTFT`].filter(Boolean).join(" · ");
+  const decodeSub = [d.suiteLabel, d.ttftMs != null && `First token ${d.ttftMs.toFixed(0)} ms`].filter(Boolean).join(" · ");
   const decodeNumRow = el("div", { display: "flex", alignItems: "baseline", gap: "16px", marginTop: "26px" });
   decodeNumRow.append(
     el(
@@ -244,7 +244,7 @@ function buildBenchmarkCard(d: BenchmarkCardData): HTMLElement {
     el(
       "div",
       { fontFamily: MONO, fontWeight: "500", fontSize: "19px", letterSpacing: ".22em", textTransform: "uppercase", color: CARD_ACCENT },
-      d.postFirstDecode ? "Post-first-token decode" : "Legacy reported decode",
+      d.postFirstDecode ? "Decode speed after first token" : "Legacy reported decode speed",
     ),
     decodeNumRow,
     el("div", { marginTop: "26px", fontFamily: MONO, fontSize: "21px", color: "#6e6e79" }, decodeSub),

@@ -33,7 +33,7 @@ type Sort = "decode" | "tools" | "wait";
 const BESIDE = "(min-width: 1200px)";
 
 const waitTitle = (wait: PromptWait) => wait.sizes
-  .map(s => `${formatContext(s.num_ctx)}: ${seconds(s.first_ms)} first time, ${seconds(s.next_ms)} next turn`).join("\n");
+  .map(s => `${formatContext(s.num_ctx)}: ${seconds(s.first_ms)} first token, ${seconds(s.next_ms)} next turn`).join("\n");
 
 export function ModelsHub({shown, openModel, initialTab = "installed", visit, onTabChange, onTry, onBenchmark}: {
   /** Pages stay mounted when you leave them, so this says whether Explore is on screen. */
@@ -163,7 +163,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
       {tab === "installed" && (loading ? <p role="status">Loading your models…</p> : installed.length === 0 ? firstSteps :
         <div aria-label="Installed model list" className="model-table">
           <div className="model-columns model-table-header th"><span aria-hidden>model</span><span aria-hidden>size</span><span aria-hidden>quant</span><span aria-hidden>fit @ {formatContext(fitCtx)}</span>
-            {sortHeading("decode", "decode", "Sort by decode speed, fastest first")}
+            {sortHeading("decode", "decode speed", "Sort by decode speed, fastest first")}
             {sortHeading("tools", "tools", "Sort by tool calls, most right first", "model-check")}
             {sortHeading("wait", "wait @ 16K", "Sort by wait at 16K, shortest first", "model-check whitespace-nowrap")}<span aria-hidden /></div>
           {rows.map(m => {const hint=hintFor(m); const tps=canChat(m) ? hint.tps : null; const stale=staleFor(m); const check=checks[m.id]?.tool_check; const wait=checks[m.id]?.prompt_wait; const waitMs=waitFor(m); const oldCheck=staleVersion(check?.ollama_version); const oldWait=staleVersion(wait?.ollama_version);

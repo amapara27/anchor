@@ -355,7 +355,7 @@ try{
     assert.equal(afterNative,beforeNative,'MLX does not alter Ollama ranking rows');
     await attrClick('Benchmark runtime');await click('Ollama','[role="option"]');
     await attrClick('Benchmark model');await click(catalog[1].name,'[role="option"]');
-    await wait(async()=> {const t=await visibleText();return t.includes('Last decode rate')&&t.includes(catalog[1].id);},'recalled Ollama results');
+    await wait(async()=> {const t=await visibleText();return t.includes('Last decode speed')&&t.includes(catalog[1].id);},'recalled Ollama results');
     assert.doesNotMatch(await visibleText(),/Measurement checks|Timing and allocator checks/,'MLX checks stay out of the Ollama results');
     console.log('Live MLX suite E2E passed: shared GUI → uv → GPU → SQLite → checks; Stop and runtime separation.');
     if(freshMlx){

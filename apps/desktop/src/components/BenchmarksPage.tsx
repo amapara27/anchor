@@ -242,22 +242,22 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
       </div>
 
       <section aria-label="Suite results" className="flex flex-col gap-3">
-        <span className="text-[11px] text-fg-muted">{runtime === "mlx" ? "MLX-LM" : "Ollama"} · post-first-token decode</span>
+        <span className="text-[11px] text-fg-muted">{runtime === "mlx" ? "MLX-LM" : "Ollama"} · decode speed after the first token</span>
         {!modelId ? (
           <p className="rounded-card border border-dashed border-hair2 px-4 py-10 text-center text-sm text-fg-muted">{runtime === "mlx" ? "Choose an MLX model above. Anchor downloads the files before you run the suite." : "Install a model to benchmark it."}</p>
         ) : (
           <ScenarioTable rows={scenarioRows} />
         )}
         {modelId && <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-fg-muted">
-          <span>TTFT in ms · Prefill and decode in tok/s</span>
+          <span>First token in ms · Prefill and decode speed in tok/s</span>
           <span>— not measured · N/A unavailable</span>
         </div>}
         {unavailable.length > 0 && <details className="group/unavailable text-xs text-fg-muted">
           <summary className="flex cursor-pointer list-none items-center gap-1.5 hover:text-fg [&::-webkit-details-marker]:hidden"><ChevronRightIcon className="size-3.5 transition-transform group-open/unavailable:rotate-90" />Unavailable measurements <span className="data">{unavailable.length}</span></summary>
           <div className="mt-3 flex max-w-[75ch] flex-col gap-2 leading-relaxed">
             <p>The response was recorded, but these metrics could not be calculated. N/A is never treated as zero.</p>
-            <ul className="divide-y divide-hair">{unavailable.map(({scenarioId, run}) => <li key={scenarioId} className="flex flex-wrap justify-between gap-x-4 py-1.5"><span className="text-fg">{scenarioId}</span><span>{[run?.ttft_ms_median == null && "TTFT", run?.prefill_tps_median == null && "Prefill", run?.decode_tps_median == null && "Decode"].filter(Boolean).join(" · ")}</span></li>)}</ul>
-            <p>Decode needs an answer of at least 64 tokens and a supported timer. Prefill needs usable input, cache and timing counters. Each median requires a value from every planned repeat.</p>
+            <ul className="divide-y divide-hair">{unavailable.map(({scenarioId, run}) => <li key={scenarioId} className="flex flex-wrap justify-between gap-x-4 py-1.5"><span className="text-fg">{scenarioId}</span><span>{[run?.ttft_ms_median == null && "First token", run?.prefill_tps_median == null && "Prefill", run?.decode_tps_median == null && "Decode speed"].filter(Boolean).join(" · ")}</span></li>)}</ul>
+            <p>Decode speed needs an answer of at least 64 tokens and a supported timer. Prefill needs usable input, cache and timing counters. Each median requires a value from every planned repeat.</p>
           </div>
         </details>}
       </section>
@@ -460,7 +460,7 @@ function LiveRunCard({
 
   const title = failureError ? "Run could not finish" : running ? stopping ? "Stopping…" : "Benchmarking"
     : interrupted ? runState === "stopped" ? "Run stopped" : runState === "failed" ? "Run failed" : session?.outcome === "cancelled" ? "Run stopped" : session?.outcome === "running" ? "Unfinished run" : "Run failed"
-    : mine ? "Last decode rate" : "Run finished";
+    : mine ? "Last decode speed" : "Run finished";
   const meta = running
     ? (progress ?? "starting")
     : interrupted ? "Recorded attempts are kept. Run the suite again to retry."
@@ -479,7 +479,7 @@ function LiveRunCard({
       <span className={`flex items-center gap-2 text-[13px] font-medium ${failureError ? "text-danger" : interrupted ? "text-warn" : "text-fg"}`}>{failureError && <WarningIcon className="size-3.5" />}{running && <span className="size-1.5 rounded-full bg-accent" aria-hidden />}{title}</span>
       {displayTps != null && <span className="data text-[15px]">{displayTps.toFixed(1)} <span className="text-xs text-fg-muted">{running ? "chunks/s" : "tok/s"}</span></span>}
       {!running && !interrupted && mine && displayTps == null && <span className="data text-[15px]">N/A</span>}
-      {!running && !interrupted && mine?.ttft_ms_median != null && <span className="data text-xs text-fg-muted">TTFT {mine.ttft_ms_median.toFixed(0)} ms</span>}
+      {!running && !interrupted && mine?.ttft_ms_median != null && <span className="data text-xs text-fg-muted">First token {mine.ttft_ms_median.toFixed(0)} ms</span>}
       {!running && !interrupted && mine?.load_ms != null && <span className="data text-xs text-fg-muted">Load {seconds(mine.load_ms)}</span>}
       <span className="min-w-0 flex-1 text-xs text-fg-muted">{meta}</span>
       {running ? <span className="data text-xs text-fg-muted">{formatElapsed(elapsedMs)}</span> : <ThermalReadout run={mine} />}
@@ -555,7 +555,7 @@ function HistoryCard({
                 </span>
               </div>
               <span className="data text-right text-[13px] font-medium text-fg">
-                {r.decode_tps_median != null ? `${r.decode_tps_median.toFixed(1)} t/s` : "N/A"}
+                {r.decode_tps_median != null ? `${r.decode_tps_median.toFixed(1)} tok/s` : "N/A"}
               </span>
             </div>
           ))
@@ -592,7 +592,7 @@ function ShareCardModal({
   // One predictable name the save dialog pre-fills, rather than a timestamped
   // one nobody can guess at; the dialog is where a different name is chosen.
   const filename = "anchor_benchmark.png";
-  const tweetText = `${data.modelName}: ${data.runtimeName ?? "Ollama"} ${data.postFirstDecode ? "post-first-token" : "legacy runtime-reported"} decode rate ${data.decodeTps.toFixed(1)} tok/s on ${data.chip}. Runtime-specific timing; quality equivalence unchecked. Measured locally with Anchor.`;
+  const tweetText = `${data.modelName}: ${data.runtimeName ?? "Ollama"} ${data.postFirstDecode ? "" : "legacy runtime-reported "}decode speed ${data.decodeTps.toFixed(1)} tok/s${data.postFirstDecode ? " after the first token" : ""} on ${data.chip}. Runtime-specific timing; quality equivalence unchecked. Measured locally with Anchor.`;
   const tweetUrl = `https://twitter.com/intent/tweet?text=${encodeURIComponent(tweetText)}`;
 
   return (

@@ -27,14 +27,14 @@ export function ScenarioTable({ rows }: { rows: ScenarioRow[] }) {
   return (
     <div className="overflow-x-auto rounded-[var(--radius-card)] border border-hair">
       <div role="table" aria-label="Workload results" className="min-w-[528px] lg:min-w-[756px]">
-        <div role="row" className={`th ${grid} items-center whitespace-nowrap border-b border-hair bg-surface`}>
+        <div role="row" className={`th ${grid} items-center border-b border-hair bg-surface`}>
           <span role="columnheader" className={cell}>Scenario</span>
           <span role="columnheader" className={cell + " text-right"}>In target</span>
           <span role="columnheader" className={cell + " text-right"}>Out cap</span>
           <span role="columnheader" className={cell + " text-right"}>Ctx</span>
-          <span role="columnheader" title="Request dispatch to first nonempty output, in milliseconds" className={cell + " text-right"}>TTFT ms</span>
+          <span role="columnheader" title="How long until it starts: request to first output, in milliseconds" className={cell + " text-right"}>First token</span>
           <span role="columnheader" title="Runtime-reported prompt-processing rate; its window may include first-token work" className={cell + " text-right"}>Prefill</span>
-          <span role="columnheader" title="Post-first-token decode rate; at least 64 generated tokens and a supported clock are required" className={cell + " text-right"}>Decode</span>
+          <span role="columnheader" title="How fast it writes: tokens per second after the first token. Needs at least 64 generated tokens and a supported clock" className={cell + " text-right"}>Decode speed</span>
           <span role="columnheader" className={cell + " hidden truncate lg:block"}>relative reported rate</span>
         </div>
         {SCENARIOS_BY_COST.map((s) => {
@@ -64,7 +64,7 @@ export function ScenarioTable({ rows }: { rows: ScenarioRow[] }) {
               <span role="cell" title={row?.run && row.run.prefill_tps_median == null ? "Usable input, cache or timing counters are unavailable for one or more repeats" : undefined} className={cell + " data text-right text-[12px] text-fg-muted"}>
                 {row?.run?.prefill_tps_median != null ? row.run.prefill_tps_median.toFixed(0) : row?.run ? "N/A" : "—"}
               </span>
-              <span role="cell" title={row?.run && tps == null ? "Decode needs at least 64 generated tokens and a supported timer in every planned repeat" : undefined} className={cell + " data text-right text-[12px] text-fg"}>
+              <span role="cell" title={row?.run && tps == null ? "Decode speed needs at least 64 generated tokens and a supported timer in every planned repeat" : undefined} className={cell + " data text-right text-[12px] text-fg"}>
                 {tps != null ? tps.toFixed(1) : row?.pending ? "…" : row?.run ? "N/A" : "—"}
               </span>
               <span role="cell" className={cell + " hidden lg:block"}>{tps != null && <Meter fraction={tps / best} height={4} />}</span>

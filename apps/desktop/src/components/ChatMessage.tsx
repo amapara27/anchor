@@ -169,7 +169,7 @@ export function ChatMessage({
                     <span aria-hidden>·</span>
                   </>
                 )}
-                <span>{formatDuration(firstToken)} to first token</span>
+                <span>First token {formatDuration(firstToken)}</span>
               </span>
               {/* Only actions that do something — nothing ships disabled. */}
               <div className="ml-auto flex gap-1">

@@ -176,7 +176,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             const rough=args.model===catalog[1].id;
             const sizes=args.sizes.map((n:number)=>({num_ctx:n,prompt_tokens:Math.round(n*0.8),first_ms:n*1.1,next_ms:rough?n*1.1:420,next_reused_tokens:rough?4:Math.round(n*0.79),...(rough?{}:{decode_tps:24})}));
             const wait={model:args.model,digest:'build',ollama_version:rough?'0.11':state.version,finished_ms:Date.now(),
-              sizes:rough?sizes.slice(0,1):sizes,failed:rough?["16K: Ollama reused 500 tokens from an earlier prompt, so this isn't a first time. Measure again."]:[]};
+              sizes:rough?sizes.slice(0,1):sizes,failed:rough?["16K: Ollama reused 500 tokens from an earlier prompt, so the text wasn't all new. Check again."]:[]};
             state.promptWaits={...state.promptWaits,[args.model]:wait};return wait;
           }
           case 'bench_runs_for_model': return state.runs.filter((r:any)=>current(r)&&(!args.model||r.model_name===args.model));
@@ -359,19 +359,19 @@ test('model → benchmark handoff, cancellation, completion and stored results',
   await expect(page.getByText('32.0',{exact:true}).first()).toBeVisible();
   await expect(page.getByRole('tab',{name:'Community',exact:true})).toHaveCount(0);
   expect(await page.evaluate(()=> (window as any).__e2e.runs.length)).toBe(1);
-  await expect(page.getByText('Ollama · post-first-token decode',{exact:true})).toBeVisible();
+  await expect(page.getByText('Ollama · decode speed after the first token',{exact:true})).toBeVisible();
   await expect(page.getByText('vs the fastest here',{exact:true})).toHaveCount(0);
   await expect(page.getByRole('tab',{name:'Leaderboard',exact:true})).toHaveCount(0);
   await page.getByText('Run history',{exact:false}).first().click();
   await page.evaluate(()=>{
-    new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes){if(node instanceof HTMLElement && node.textContent?.includes('Post-first-token decode'))(window as any).__cardText=node.textContent;}}).observe(document.body,{childList:true});
+    new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes){if(node instanceof HTMLElement && node.textContent?.includes('Decode speed after first token'))(window as any).__cardText=node.textContent;}}).observe(document.body,{childList:true});
   });
   await page.getByRole('button',{name:'Share',exact:true}).click();
   const preview=page.getByRole('dialog',{name:'Share benchmark card'});
   await expect(preview).toContainText('Timing scope is runtime-specific.');
   await expect(preview.getByRole('img')).toBeVisible();
   const cardText=await page.evaluate(()=>(window as any).__cardText);
-  expect(cardText).toContain('Post-first-token decode');
+  expect(cardText).toContain('Decode speed after first token');
   expect(cardText).toContain('Runtime-specific timing · quality equivalence unchecked');
   expect(cardText).not.toMatch(/#\d+ on/);
   await preview.screenshot({path:test.info().outputPath('diagnostic-share.png')});
@@ -391,7 +391,7 @@ test('unavailable decode retains TTFT and cannot share a fabricated zero',async(
   await page.getByText('Unavailable measurements',{exact:false}).click();
   await expect(page.getByText('N/A is never treated as zero.',{exact:false})).toBeVisible();
   await expect(page.getByText(/\b64\b.*\btokens?\b/).first(),'the minimum answer length is stated').toBeVisible();
-  await expect(page.getByRole('region',{name:'Benchmark status'})).toContainText('TTFT 100 ms');
+  await expect(page.getByRole('region',{name:'Benchmark status'})).toContainText('First token 100 ms');
   await page.getByText('Run history',{exact:false}).first().click();
   await expect(page.getByRole('button',{name:'Share',exact:true})).toBeDisabled();
   await expect(page.getByRole('dialog',{name:'Share benchmark card'})).toHaveCount(0);
@@ -659,7 +659,7 @@ test('MLX uses the shared suite and named model picker with runtime-scoped histo
   }
   await page.getByText('Run history',{exact:false}).first().click();
   await page.evaluate(()=>{
-    new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes){if(node instanceof HTMLElement && node.textContent?.includes('Post-first-token decode'))(window as any).__cardText=node.textContent;}}).observe(document.body,{childList:true});
+    new MutationObserver(records=>{for(const record of records)for(const node of record.addedNodes){if(node instanceof HTMLElement && node.textContent?.includes('Decode speed after first token'))(window as any).__cardText=node.textContent;}}).observe(document.body,{childList:true});
   });
   await page.getByRole('button',{name:'Share',exact:true}).click();
   const preview=page.getByRole('dialog',{name:'Share benchmark card'});
@@ -1301,7 +1301,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     const [first,second]=[catalog[0].name,catalog[1].name];
     await expect(row(first)).toHaveAccessibleDescription(/15\/50.*18\.0 s/);
     await expect(row('unchecked:1b').getByTitle('Not checked yet')).toHaveCount(2);
-    await expect(row(first).getByTitle('4K: 4.5 s first time, 0.4 s next turn')).toContainText('18.0 s');
+    await expect(row(first).getByTitle('4K: 4.5 s first token, 0.4 s next turn')).toContainText('18.0 s');
     const before=await names();
     const tools=list.getByRole('button',{name:'Sort by tool calls, most right first'}),waits=list.getByRole('button',{name:'Sort by wait at 16K, shortest first'});
     await tools.click();
@@ -2486,5 +2486,31 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(page.getByLabel('Prompt',{exact:true})).toHaveValue('Still here');
     await nav(page,'Explore').click();
     await expect(page.getByRole('tab',{name:/^Installed/})).toHaveAttribute('aria-selected','true');
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('speed has the same two names on every page at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,{measurements:true});
+    const visible=page.locator('main:visible'),old=/TTFT|throughput|to first token|decode rate|\bt\/s\b/i;
+    await expect(page.getByRole('button',{name:'Sort by decode speed, fastest first'})).toHaveText('decode speed');
+    expect(await visible.innerText()).not.toMatch(old);
+    await nav(page,'Benchmark').click();
+    await page.getByRole('button',{name:'Run suite',exact:true}).click();
+    await expect(page.getByRole('region',{name:'Benchmark status'})).toContainText('First token 80 ms');
+    const table=page.getByRole('table',{name:'Workload results'});
+    await expect(table.getByRole('columnheader',{name:'First token',exact:true})).toHaveAttribute('title',/^How long until it starts/);
+    await expect(table.getByRole('columnheader',{name:'Decode speed',exact:true})).toHaveAttribute('title',/^How fast it writes/);
+    expect(collisions(await drawn(table.getByRole('row').first())),'column headings stay apart').toEqual([]);
+    await page.getByText('Run history',{exact:false}).first().click();
+    expect(await visible.innerText()).not.toMatch(old);
+    await page.screenshot({path:test.info().outputPath('benchmark-names-'+width+'-'+theme+'.png')});
+    await nav(page,'Try').click();
+    await selectModel(page,'Chat model',catalog[0].name);
+    await page.getByLabel('Message',{exact:true}).fill('Hello');await page.keyboard.press('Enter');
+    await expect(visible.getByText(/^First token /)).toBeVisible();
+    expect(await visible.innerText()).not.toMatch(old);
   });
 }

@@ -124,7 +124,7 @@ impl Registry {
         let mut messages = vec![say("user", long_prompt(num_ctx)?)];
         let first = self.timed_turn(model, &messages, num_ctx, ANSWER_TOKENS, cancel).await?;
         if let Some(reused) = first.reused_tokens.filter(|n| *n > TEMPLATE_TOKENS) {
-            return Err(Error::Work(format!("Ollama reused {reused} tokens from an earlier prompt, so this isn't a first time. Measure again.")));
+            return Err(Error::Work(format!("Ollama reused {reused} tokens from an earlier prompt, so the text wasn't all new. Check again.")));
         }
         messages.push(say("assistant", first.reply));
         messages.push(say("user", "Summarize what these notes say in five or six sentences.".into()));
