@@ -14,7 +14,7 @@ test.afterEach(({page}) => { expect(pageErrors.get(page) ?? [], 'uncaught render
 
 // Browser-side Tauri transport double: the real React app and real Channel reducer
 // run unchanged. Backend HTTP/SQLite behavior is checked by cargo tests separately.
-async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: boolean; updateNeedsMacos?: boolean; updateCheckFails?: boolean; fitCase?: any; empty?: boolean; emptyMlx?: boolean; fullCatalog?: boolean; noDecode?: boolean; offline?: boolean; failDownload?: boolean; measurements?: boolean; variants?: boolean; failNative?: boolean; hardware?: any; library?: any[]; installed?: any[]; stats?: any; measured?: number; residentBytes?: number; missing?: 'cached'|'empty'} = {}) {
+async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: boolean; updateNeedsMacos?: boolean; updateCheckFails?: boolean; fitCase?: any; empty?: boolean; emptyMlx?: boolean; fullCatalog?: boolean; noDecode?: boolean; offline?: boolean; failDownload?: boolean; measurements?: boolean; variants?: boolean; failNative?: boolean; hardware?: any; library?: any[]; installed?: any[]; stats?: any; measured?: number; residentBytes?: number; missing?: 'cached'|'empty'; answerExtra?: string} = {}) {
   await page.addInitScript(({catalog, mlxCatalog, options}) => {
     const w = window as any;
     let sequence = 0;
@@ -111,7 +111,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
               emit(args.onEvent,{kind:'status',slot,phase:'generating'});emit(args.onEvent,{kind:'token',slot,text:'Answer from '});await sleep(400);
               if(state.compareStop) {emit(args.onEvent,{kind:'failed',slot,message:'cancelled'});continue;}
               emit(args.onEvent,{kind:'token',slot,text:model});
-              emit(args.onEvent,{kind:'result',slot,response:'Answer from '+model,stats:{...stats}});
+              emit(args.onEvent,{kind:'result',slot,response:'Answer from '+model+(options.answerExtra??''),stats:{...stats}});
             }return args.models.map((m:string)=>'digest-'+m);
           }
           // Kept in localStorage, as the backend keeps them across launches.
@@ -131,7 +131,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             for(let done=0;done<total;done++) {emit(args.onEvent,{done,total});await sleep(150);if(state.compareStop)return null;}
             // The first model always writes "alpha", and is shown second on every other prompt.
             const comparison={id:'set-'+Date.now(),created_ms:Date.now(),set_name:args.set.name,models:args.models.map((model:string)=>({model,digest:'digest-'+model})),
-              prompts:args.set.prompts.map((prompt:string,i:number)=>({prompt,answers:['alpha','beta'].map(word=>({text:'Reply '+word+' '+(i+1),stats:{...stats}})),swapped:i%2===1,choice:null}))};
+              prompts:args.set.prompts.map((prompt:string,i:number)=>({prompt,answers:['alpha','beta'].map(word=>({text:'Reply '+word+' '+(i+1)+(options.answerExtra??''),stats:{...stats}})),swapped:i%2===1,choice:null}))};
             localStorage.setItem('e2e.comparisons',JSON.stringify([...JSON.parse(localStorage.getItem('e2e.comparisons')??'[]'),comparison]));return comparison.id;
           }
           case 'create_context_copy': {
@@ -525,7 +525,7 @@ test('comparison shows observed TTFT and benchmark distinguishes chunk rate from
   await page.getByLabel('Prompt',{exact:true}).fill('Compare measurement values');
   await page.getByRole('button',{name:'Run comparison',exact:true}).click();
   await expect(page.getByText('80 ms',{exact:true})).toHaveCount(2);
-  await expect(page.getByText('TTFT',{exact:true})).toHaveCount(2);
+  await expect(page.getByText('First token',{exact:true})).toHaveCount(2);
   await expect(page.getByText('21.0 tok/s',{exact:true}).first()).toBeVisible();
   await expect(page.getByText('Load + prompt',{exact:true})).toHaveCount(0);
   await nav(page,'Benchmark').click();
@@ -1100,7 +1100,7 @@ for(const width of [800,1100,1440]){
     await nav(page,'Compare').click();
     await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
     await page.getByLabel('Prompt',{exact:true}).fill('Measure');await page.getByRole('button',{name:'Run comparison'}).click();
-    const metrics=page.getByText('TTFT',{exact:true}).locator('xpath=ancestor::*[contains(.,"tok/s") and contains(.,"Total")][1]');
+    const metrics=page.getByText('First token',{exact:true}).locator('xpath=ancestor::*[contains(.,"tok/s") and contains(.,"Total")][1]');
     await expect(metrics).toHaveCount(2);
     for(const pane of await metrics.all()){
       const items=await drawn(pane);

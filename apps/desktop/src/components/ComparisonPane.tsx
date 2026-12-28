@@ -1,8 +1,10 @@
-import type { LibraryModel } from "../types";
+import type { GenerationStats, LibraryModel } from "../types";
 import type { SlotState } from "../lib/useComparison";
 import { formatBytes, formatDuration, formatTokSec, tokensPerSecond } from "../lib/format";
 import { WarningIcon } from "./icons";
 import { ProgressTrack } from "./DownloadProgressBar";
+import { Meta } from "./PageHeader";
+import { Markdown } from "./ui/Markdown";
 
 interface ComparisonPaneProps {
   /** "A" / "B" / "C" — shown as an eyebrow so the panes are distinguishable. */
@@ -15,7 +17,7 @@ interface ComparisonPaneProps {
 
 export function ComparisonPane({ slotLabel, id, model, state }: ComparisonPaneProps) {
   return (
-    <div className="flex min-h-[18rem] min-w-0 flex-col border-t border-hair pt-4">
+    <div className="flex min-h-40 min-w-0 flex-col border-t border-hair pt-4">
       {/* Header: name + phase chip */}
       <div className="flex items-center gap-3">
         <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
@@ -35,9 +37,14 @@ export function ComparisonPane({ slotLabel, id, model, state }: ComparisonPanePr
       </div>
 
       {(state.stats?.done_reason === "length" || (state.phase === "failed" && state.buffer)) && <CutOff />}
-      {state.phase === "done" && state.stats && <StatRow stats={state.stats} sizeBytes={model?.size_bytes} />}
+      {state.phase === "done" && state.stats && <Numbers stats={state.stats} />}
     </div>
   );
+}
+
+/** An answer as Try shows it. */
+export function AnswerText({ text }: { text: string }) {
+  return <div className="break-words">{text ? <Markdown>{text}</Markdown> : <p className="text-sm text-fg-subtle">(empty response)</p>}</div>;
 }
 
 /** Marks an answer that stopped at a limit, or was stopped. */
@@ -49,7 +56,7 @@ function PaneBody({ state }: { state: SlotState }) {
   if (state.phase === "failed") {
     return (
       <div className="flex flex-col gap-4">
-        {state.buffer && <p className="whitespace-pre-wrap text-sm leading-relaxed">{state.buffer}</p>}
+        {state.buffer && <AnswerText text={state.buffer} />}
         {/* A stopped answer needs no error beside its text. */}
         {!(state.buffer && state.error === "cancelled") && (
           <div className="flex items-start gap-2 text-sm text-danger">
@@ -70,15 +77,11 @@ function PaneBody({ state }: { state: SlotState }) {
 
   // A completed pane need not wait for the other models.
   if (state.phase === "done") {
-    return (
-      <p className="whitespace-pre-wrap text-sm leading-relaxed text-fg">
-        {state.response || <span className="text-fg-subtle">(empty response)</span>}
-      </p>
-    );
+    return <AnswerText text={state.response ?? ""} />;
   }
 
-  if (state.buffer) return <p className="whitespace-pre-wrap text-sm leading-relaxed">{state.buffer}</p>;
-  if (state.phase === "queued") return <p className="text-sm text-fg-muted">Waiting for the other model…</p>;
+  if (state.buffer) return <AnswerText text={state.buffer} />;
+  if (state.phase === "queued") return <p className="text-sm text-fg-muted">Waiting for its turn…</p>;
   return <GeneratingState />;
 }
 
@@ -118,25 +121,14 @@ function DownloadProgress({ pull }: { pull?: SlotState["pull"] }) {
   );
 }
 
-function StatRow({
-  stats,
-  sizeBytes,
-}: {
-  stats: NonNullable<SlotState["stats"]>;
-  sizeBytes?: number | null;
-}) {
-  const tokSec = tokensPerSecond(stats);
+/** The measurements of one answer, as one line under it. */
+export function Numbers({ stats }: { stats: GenerationStats }) {
   return (
-    <div className="mt-4 flex flex-col gap-2">
-      <div className="stat-strip stat-strip-pairs">
-        <div><span className="stat-k">Throughput</span><span className="stat-v text-[16px]">{formatTokSec(tokSec)}</span></div>
-        <div><span className="stat-k">TTFT</span><span className="stat-v text-[16px]">{stats.ttft_ms == null ? "—" : `${Math.round(stats.ttft_ms)} ms`}</span><span className="stat-sub">first received output</span></div>
-        <div><span className="stat-k">Total</span><span className="stat-v text-[16px]">{formatDuration(stats.total_duration_ns)}</span></div>
-        <div><span className="stat-k">Tokens</span><span className="stat-v text-[16px]">{`${stats.prompt_eval_count ?? "—"}→${stats.eval_count ?? "—"}`}</span><span className="stat-sub">prompt→response</span></div>
-      </div>
-      {sizeBytes != null && (
-        <div className="meta text-[12px]"><span><span className="meta-k">Model size on disk</span><span className="meta-v">{formatBytes(sizeBytes)}</span></span></div>
-      )}
+    <div className="meta mt-4 text-[12px]">
+      <Meta k="Decode speed" title="How fast it writes">{formatTokSec(tokensPerSecond(stats))}</Meta>
+      <Meta k="First token" title="How long until it starts">{stats.ttft_ms == null ? "—" : `${Math.round(stats.ttft_ms)} ms`}</Meta>
+      <Meta k="Total">{formatDuration(stats.total_duration_ns)}</Meta>
+      <Meta k="Tokens" title="Prompt → answer">{`${stats.prompt_eval_count ?? "—"}→${stats.eval_count ?? "—"}`}</Meta>
     </div>
   );
 }

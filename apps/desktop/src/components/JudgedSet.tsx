@@ -1,8 +1,7 @@
 import { useState } from "react";
 import type { ComparedPrompt, Comparison } from "../types";
 import { saveComparison } from "../lib/useSavedComparisons";
-import { formatTokSec, tokensPerSecond } from "../lib/format";
-import { CutOff } from "./ComparisonPane";
+import { AnswerText, CutOff, Numbers } from "./ComparisonPane";
 
 /** Two-sided sign test: how likely a split at least this uneven is if neither model were preferred. */
 function signTest(wins: number, losses: number) {
@@ -33,8 +32,9 @@ function Answers({ prompt, name }: { prompt: ComparedPrompt; name?: (model: numb
       const { text, stats } = prompt.answers[model];
       return <section key={place} aria-label={`Answer ${place + 1}`} className="flex min-w-0 flex-col border-t border-hair pt-3">
         <h4 className="mb-3 flex flex-wrap items-baseline gap-x-2 text-[13px] font-medium">Answer {place + 1}{name?.(model)}</h4>
-        <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{text || <span className="text-fg-subtle">(empty response)</span>}</p>
+        <AnswerText text={text} />
         {stats.done_reason === "length" && <CutOff />}
+        {name && <Numbers stats={stats} />}
       </section>;
     })}</div>
   </>;
@@ -57,7 +57,6 @@ export function JudgedSet({ comparison }: { comparison: Comparison }) {
       {prompts.map((prompt, i) => <div key={i} className="flex flex-col gap-3">
         <Answers prompt={prompt} name={model => <>
           <span className="data wrap-anywhere">{models[model].model}</span>
-          <span className="data text-[12px] font-normal text-fg-muted">{formatTokSec(tokensPerSecond(prompt.answers[model].stats))}</span>
           {prompt.choice === (["a", "b"] as const)[model] && <span className="text-[12px] text-accent-text">Your choice</span>}
         </>} />
         {prompt.choice === "same" && <p className="text-[12px] text-fg-muted">About the same</p>}

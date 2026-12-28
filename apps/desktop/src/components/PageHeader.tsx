@@ -21,9 +21,9 @@ export function PageHeader({
   );
 }
 
-/** One label/value fact for a `meta` row. */
-export function Meta({ k, children }: { k: string; children: ReactNode }) {
-  return <span><span className="meta-k">{k}</span><span className="meta-v">{children}</span></span>;
+/** One label/value fact for a `meta` row; `title` explains the label. */
+export function Meta({ k, title, children }: { k: string; title?: string; children: ReactNode }) {
+  return <span title={title}><span className="meta-k">{k}</span><span className="meta-v">{children}</span></span>;
 }
 
 /** The design's two button weights, shared across every page header. */
