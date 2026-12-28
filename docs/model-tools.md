@@ -1,8 +1,8 @@
 # Checking and comparing models
 
-**Updated December 27, 2026**
+**Updated December 28, 2026**
 
-Memory fit and speed don't tell you everything about a local model. This page covers the parts of Anchor that answer the other questions: which model to start with, which answer you prefer, whether tool calls work, how long a long prompt takes, how to give other apps a larger context, and how to add a model that isn't in Ollama's library. For each one it says what you get, how it works and where it can mislead you.
+Memory fit and speed don't tell you everything about a local model. This page covers the parts of Anchor that answer the other questions: which model to start with, which answer you prefer, whether tool calls work, how long a long prompt takes, how to give other apps a larger context, and how to add a model that isn't in Ollama's library. For each one it says what you get, how it works and where it can mislead you. The end of the page covers the [rest of the app](#other-parts-of-the-app) and [what uses the network](#privacy-and-network-use).
 
 | Feature | Question it answers | Where it is |
 |---|---|---|
@@ -278,3 +278,23 @@ Ollama keeps past prompts in memory so that a chat can continue without reading 
 - With the limit, going back to a long chat after using another one can mean reading it again. A chat of about 10,500 tokens took 30 seconds on an M4. Staying in the same chat isn't affected.
 - To choose your own limit, set `LLAMA_ARG_CACHE_RAM` (in MiB) before you open Anchor.
 - It doesn't apply to a server that was already running, or to models that use Ollama's MLX engine. The [fit methodology](fit-methodology.md#known-limits) has the measurements.
+
+## Other parts of the app
+
+- **Model page.** **Other quantizations** lists the published versions of a model with their download size, estimated memory and headroom. After a decode speed check, **Memory and model details** shows the estimate next to the memory Ollama reported. **Use from other apps** has an `ollama run` command, an OpenAI-compatible base URL and a `curl` example to copy.
+- **Try.** A chat with any installed model, with its reasoning shown separately. You can stop a reply and keep what was written, or regenerate the last one. If loading the model would probably not fit in memory, Anchor asks first.
+- **Presets.** A preset holds a system prompt, temperature, top-p and context. Each chat remembers its own. They are in **Settings**.
+- **Storage.** Shows the total size of your Ollama models, what shared files save, which models are largest or unused, and files no installed model refers to. The app never deletes those files, because a download in progress may still need them. Remove a model to free its space.
+
+## Privacy and network use
+
+The list of your models, your chats, comparisons and benchmark runs are kept in `~/Library/Application Support/com.anchor.desktop/registry.db`. There is no automatic telemetry.
+
+**Prompts.** They go to Ollama at its default address on this Mac. If you set `OLLAMA_HOST` to another machine, that machine receives your prompts. Anchor blocks Ollama's cloud models.
+
+**The network is used for:**
+- **Downloads:** Ollama models, MLX models from Hugging Face, and the MLX worker's Python packages.
+- **Model lists and details:** Ollama's library and registry. While you have models installed, opening **Explore** also reads the public library page about once a day to look for [new models](#new-models). You can turn that off in **Settings**.
+- **Hugging Face:** when you open its page in **Find**, search there, or open or download a model. A search sends the words you typed. No account or token is used.
+- **App updates:** one check each time Anchor starts.
+- **Sharing:** only when you choose to share a result.

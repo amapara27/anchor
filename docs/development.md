@@ -1,6 +1,89 @@
 # Development, testing and releases
 
-How to verify a change and how to ship the desktop app and the CLI. For setup, see [Build from source](../README.md#build-from-source).
+How to build Anchor, find your way around the code, verify a change, and ship the desktop app and the CLI.
+
+## Build from source
+
+You need macOS 15+ on Apple Silicon, [Ollama](https://ollama.com/download) 0.32+, Rust (stable, via [rustup](https://rustup.rs)), Node 20+ with pnpm 10+, and the Xcode Command Line Tools (`xcode-select --install`).
+
+```sh
+git clone https://github.com/amapara27/anchor.git
+cd anchor
+pnpm install
+pnpm dev                                     # the app in dev mode (Vite on :1420)
+cargo install --path crates/anchor-cli       # the CLI, from source
+```
+
+| Command | What it does |
+|---|---|
+| `pnpm --filter @anchor/desktop build` | Typecheck and frontend build, without Rust |
+| `cargo run -p anchor-cli -- models ls` | Run the CLI from the workspace |
+| `pnpm build` | Unsigned local app bundle |
+
+Signed and notarized builds come from [`pnpm release:mac`](#releasing-the-desktop-app).
+
+## How the code is organized
+
+A pnpm + Cargo monorepo. Domain logic lives in the crates. The Tauri layer and the CLI are thin wrappers over them, so everything can be tested without a webview.
+
+```mermaid
+flowchart TB
+  subgraph fe["Front-ends"]
+    UI["Desktop app<br/>React UI + Tauri IPC"]
+    CLI["anchor CLI<br/>workspace + commands"]
+  end
+  subgraph crates["Rust crates: all domain logic"]
+    HUB["anchor-hub<br/>registry · benchmarks · chat · storage"]
+    CORE["anchor-core<br/>catalog · memory-fit engine"]
+    SYS["anchor-system<br/>hardware profile"]
+    DB[("SQLite<br/>registry.db")]
+  end
+  subgraph ext["Runtimes and network"]
+    OL["Ollama server<br/>started and stopped by Anchor"]
+    MLX["MLX-LM worker<br/>optional, uv-managed"]
+    NET["ollama.com · Hugging Face<br/>library, GGUF headers, downloads"]
+  end
+  UI --> HUB
+  CLI --> HUB
+  HUB --> CORE
+  HUB --> SYS
+  HUB --> DB
+  HUB --> OL
+  HUB --> MLX
+  HUB --> NET
+```
+
+```
+anchor/
+├── apps/desktop/
+│   ├── src/                # React + Tailwind v4 frontend (TypeScript)
+│   └── src-tauri/          # Tauri 2 shell: thin command wrappers only
+├── crates/
+│   ├── anchor-cli/         # `anchor` terminal front-end over the same crates + database
+│   ├── anchor-core/        # domain types, curated catalog, memory-fit engine; UI- and Tauri-free
+│   ├── anchor-hub/         # model registry, SQLite, Ollama REST, benchmarks, server lifecycle
+│   └── anchor-system/      # macOS hardware profiling via system_profiler
+└── workers/mlx/            # optional isolated MLX-LM worker (uv-managed)
+```
+
+| Layer | Technology |
+|---|---|
+| Frontend | React 19, Tailwind v4, Vite |
+| App framework | Tauri 2 |
+| Backend | Rust, Tokio, `reqwest` |
+| Inference | Ollama REST API; optional MLX-LM worker |
+| Storage | SQLite via `rusqlite`, versioned migrations |
+| Hardware | `system_profiler` subprocess |
+
+### Conventions
+
+- Domain logic goes in `crates/*`, never in `src-tauri` or `anchor-cli`.
+- The memory-fit math exists twice on purpose: `anchor_core::fit` in Rust, and `kv.ts` + `fit.ts` in TypeScript so the context selector recomputes without a call to Rust. Both run against shared fixtures. Change both, or neither.
+- Frontend types in `apps/desktop/src/types.ts` mirror the Rust serde types. Keep them in sync.
+- Tailwind v4 runs through the Vite plugin: no `tailwind.config.js` or `postcss.config.js`.
+- SQLite migrations are append-only: never edit a shipped `V*` constant, add the next one.
+- The app and the CLI release separately: `v*` tags for the app, `cli-v*` for the CLI.
+- `README.md` is also the PyPI page, so its images and links use full URLs.
 
 ## Testing: one entry point
 

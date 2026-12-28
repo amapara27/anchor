@@ -3,8 +3,9 @@
 The `anchor` CLI is the desktop app in a terminal. It uses the same Rust services and the same database, so chats, presets and benchmark history show up in both.
 
 ```sh
-uv tool install anchr      # the PyPI package is anchr; the command is anchor
+uv tool install anchr      # needs uv; the PyPI package is anchr, the command is anchor
 anchor                     # open the keyboard workspace
+uv tool upgrade anchr      # update later
 ```
 
 ```mermaid
