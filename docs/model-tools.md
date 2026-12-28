@@ -98,12 +98,14 @@ Measured on an M4 with 16 GB, Ollama 0.40.15:
 
 | Model | Context | Prompt tokens | First time | Next turn | Speed |
 |---|---:|---:|---:|---:|---:|
-| Qwen 3.5 4B | 4K | 3,384 | 7.5 s | 0.2 s | @SPEEDS@ |
-| | 16K | 13,606 | 32.9 s | 0.3 s | @SPEEDS@ |
-| | 32K | 27,228 | 76.1 s | 0.3 s | @SPEEDS@ |
-| Llama 3.2 3B (Q4_K_M) | 4K | 3,343 | 6.9 s | 0.1 s | @SPEEDS@ |
-| | 16K | 13,246 | 39.4 s | 0.2 s | @SPEEDS@ |
-| | 32K | 26,389 | 107.2 s | 0.5 s | @SPEEDS@ |
+| Qwen 3.5 4B | 4K | 3,384 | 7.4 s | 0.2 s | 26.7 |
+| | 16K | 13,607 | 33.1 s | 0.3 s | 25.0 |
+| | 32K | 27,230 | 77.6 s | 0.3 s | 19.3 |
+| Llama 3.2 3B (Q4_K_M) | 4K | 3,343 | 7.3 s | 0.1 s | 34.0 |
+| | 16K | 13,243 | 42.4 s | 0.2 s | 26.4 |
+| | 32K | 26,389 | 104.3 s | 0.2 s | 16.2 |
+
+Speed is in tokens per second. In a long chat the Llama model wrote at less than half its 4K speed.
 
 **What to keep in mind.**
 - Each size is measured once. Other apps using the GPU, or a hot Mac, make it slower.
