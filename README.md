@@ -77,8 +77,12 @@ Open **Explore** to browse a curated catalog (filter by name, publisher or use c
 How the checks and copies work, and their limits: [Checking and comparing models](docs/model-tools.md).
 
 <picture>
-  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/find-fit-128k-light.png">
-  <img src="docs/screenshots/find-fit-128k-dark.png" alt="Anchor's model finder judging Llama 3.2 3B at 128K context">
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/model-checks-light.png">
+  <img src="docs/screenshots/model-checks-dark.png" alt="Installed models with their fit, measured speed, tool calls and 16K wait, and one model's checks open">
+</picture>
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/hugging-face-light.png">
+  <img src="docs/screenshots/hugging-face-dark.png" alt="Popular Hugging Face models that fit this Mac">
 </picture>
 
 ### Benchmark
