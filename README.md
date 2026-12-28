@@ -212,7 +212,7 @@ anchor/
 | Storage | SQLite via `rusqlite`, versioned migrations |
 | Hardware | `system_profiler` subprocess |
 
-**Privacy.** All state (registry, chats, benchmark runs) lives in the app's data directory (`~/Library/Application Support/com.anchor.desktop/registry.db`). Inference and stored chats stay local when Ollama uses its default local host; a remote `OLLAMA_HOST` receives your prompts. Downloads, library and metadata requests, update checks and explicit sharing use the network. There is no automatic telemetry.
+**Privacy.** All state (registry, chats, benchmark runs) lives in the app's data directory (`~/Library/Application Support/com.anchor.desktop/registry.db`). Inference and stored chats stay local when Ollama uses its default local host; a remote `OLLAMA_HOST` receives your prompts. Downloads, library and metadata requests, update checks and explicit sharing use the network. While you have models installed, opening Explore also reads Ollama's public library page about once a day to look for new models. You can turn that off in Settings. There is no automatic telemetry.
 
 ## Development
 
