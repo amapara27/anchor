@@ -10,6 +10,7 @@ Memory fit and speed don't tell you everything about a local model. This page co
 | [Speed and load time](#speed-and-load-time) | How long does it take to load, and did an update change its speed? | **Explore**, a measured model, and **Benchmark** |
 | [First run and picks](#first-run-and-picks) | Which model should I start with? | **Explore**, **Installed** and **Find** |
 | [Compare](#compare) | Which model's answer to this prompt do I prefer? | **Compare** |
+| [Prompt sets](#prompt-sets) | Which of two models do I prefer when I can't see the names? | **Compare**, **Prompt sets** |
 | [Model table](#model-table) | Which of my installed models calls tools well and answers long prompts soonest? | **Explore**, **Installed** |
 | [Tool-call check](#tool-call-check) | Can a coding agent rely on this model's tool calls? | **Explore**, an installed model, **Tool calls** |
 | [Long prompts](#long-prompts) | How long until it answers when the prompt is long? | **Explore**, an installed model, **Long prompts** |
@@ -20,7 +21,7 @@ Memory fit and speed don't tell you everything about a local model. This page co
 | [Models from Hugging Face](#models-from-hugging-face) | How do I add a model that isn't in Ollama's library? | **Explore**, **Find**, **Hugging Face** |
 | [Prompt cache limit](#prompt-cache-limit) | Why does Ollama's memory keep growing? | Automatic |
 
-Compare is also in the terminal (`anchor models compare`), for two models and without saving. The checks, the cut-prompt notes and the copy button are in the desktop app only, and they work on Ollama models.
+Compare is also in the terminal (`anchor models compare`), for two models and without saving. Prompt sets, the checks, the cut-prompt notes and the copy button are in the desktop app only, and they work on Ollama models.
 
 The checks run one at a time, keep going when you leave the page, and can be stopped from the bar at the bottom of the window. A stopped run isn't saved. Results stay on your Mac and belong to one exact model build. After a model is updated, Anchor says it has been updated since it was last checked. Nothing reruns by itself.
 
@@ -83,6 +84,33 @@ Then you say which answer is better, or that they are **About the same**. Your c
 - These settings are fair, but they may not be the ones a model does best with.
 - One prompt is a small sample, so try several of your own before you choose.
 - "This answer was cut off" means the answer reached the context limit or you stopped it. Pick a larger context at the top of the page and run it again.
+
+## Prompt sets
+
+It is easy to prefer an answer because of the name above it. A prompt set takes the names away. You write 1 to 20 of your own prompts, run them on two installed models, and pick the better answer to each one without knowing which model wrote it.
+
+1. **New set**: give it a name and one box per prompt. To add several at once, paste them with a line of `---` between them.
+2. **Run set** asks the first model every prompt and then the second, so each model loads once. It keeps going when you leave the page. A stopped run keeps nothing.
+3. For each prompt, pick **Answer 1**, **Answer 2** or **About the same**. You can leave halfway and carry on later from **Past comparisons**.
+4. After the last one you see the counts and which model wrote every answer.
+
+**How it works.** The settings are the same as in [Compare](#compare), at the context picked at the top of the page. The order of the two answers is drawn at random for each prompt, and no name or speed is shown until all are judged. The result says you preferred a model only if a split that uneven would be unlikely by chance: a two-sided sign test on the wins and losses, with ties left out, has to give p < 0.05. Otherwise it is **Too close to call**. With few prompts that takes a lopsided result:
+
+| Prompts with a winner | Smallest clear result |
+|---:|---:|
+| 5 or fewer | None |
+| 6 | 6 to 0 |
+| 9 | 8 to 1 |
+| 12 | 10 to 2 |
+| 20 | 15 to 5 |
+
+The sets, the answers and your choices stay on your Mac. Deleting a set leaves its past comparisons alone, because they keep their own copy of the prompts.
+
+**What to keep in mind.**
+- The result is your preference on your prompts, not a quality score. Other prompts can give another result.
+- **Too close to call** doesn't mean the models are equally good. It means these prompts didn't show a clear difference.
+- You may still recognize a model by the way it writes.
+- An answer that reached the context limit is marked as cut off while you judge, because you would see it end early anyway.
 
 ## Tool-call check
 

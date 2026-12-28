@@ -181,6 +181,8 @@ export type CompareEvent =
 export interface ComparedPrompt {
   prompt: string;
   answers: { text: string; stats: GenerationStats }[];
+  /** Whether a prompt set shows the second model's answer first. */
+  swapped: boolean;
   /** The preferred model by place, "same" for no difference, null until judged. */
   choice: Slot | "same" | null;
 }
@@ -189,8 +191,17 @@ export interface ComparedPrompt {
 export interface Comparison {
   id: string;
   created_ms: number;
+  /** The prompt set it ran; its models stay hidden until every prompt is judged. */
+  set_name: string | null;
   models: { model: string; digest: string | null }[];
   prompts: ComparedPrompt[];
+}
+
+/** A person's own prompts, mirrored from `anchor_hub::PromptSet`. */
+export interface PromptSet {
+  id: string;
+  name: string;
+  prompts: string[];
 }
 
 // ---------------------------------------------------------------------------

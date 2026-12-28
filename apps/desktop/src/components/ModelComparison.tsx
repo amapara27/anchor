@@ -5,12 +5,14 @@ import { useComparison } from "../lib/useComparison";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
 import { useFitContext } from "../lib/useFitContext";
 import { saveComparison, useSavedComparisons } from "../lib/useSavedComparisons";
+import { usePromptSets } from "../lib/usePromptSets";
 import { formatBytes, tokensPerSecond } from "../lib/format";
 import { recordUse } from "../lib/lastUsed";
 import { exportComparison } from "../lib/exportImage";
 import { ModelPicker } from "./ModelPicker";
 import { ComparisonPane } from "./ComparisonPane";
 import { PastComparisons } from "./PastComparisons";
+import { PromptSets } from "./PromptSets";
 import { Button } from "./ui/Button";
 import { PlayIcon } from "./icons";
 
@@ -19,7 +21,8 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
   const { profile } = useHardwareProfile();
   const { slots, started, digests, running, run, stop } = useComparison();
   const context = useFitContext();
-  const saved = useSavedComparisons();
+  const { list: saved } = useSavedComparisons();
+  const { running: runningSet } = usePromptSets();
 
   const [picked, setPicked] = useState(["", ""]);
   const [prompt, setPrompt] = useState("");
@@ -28,7 +31,7 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
   useEffect(() => { onBusy?.(running); }, [running, onBusy]);
 
   const distinct = picked.every(Boolean) && new Set(picked).size === picked.length;
-  const canRun = distinct && prompt.trim().length > 0 && !running;
+  const canRun = distinct && prompt.trim().length > 0 && !running && !runningSet;
   const allDone = slots.length > 0 && slots.every((s) => s.phase === "done");
   const choice = saved.find((c) => c.id === started?.id)?.prompts[0].choice;
 
@@ -47,8 +50,9 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
     saveComparison({
       id: started.id,
       created_ms: started.created_ms,
+      set_name: null,
       models: started.models.map((model, i) => ({ model, digest: digests[i] })),
-      prompts: [{ prompt: started.prompt, answers: slots.map((s) => ({ text: s.response ?? "", stats: s.stats ?? {} })), choice }],
+      prompts: [{ prompt: started.prompt, answers: slots.map((s) => ({ text: s.response ?? "", stats: s.stats ?? {} })), swapped: false, choice }],
     }).catch((e) => setSaveError(String(e)));
   };
 
@@ -157,6 +161,7 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
         </div>
       )}
 
+      <PromptSets busy={running} />
       <PastComparisons />
     </div>
   );

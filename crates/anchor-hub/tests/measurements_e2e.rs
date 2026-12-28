@@ -1240,3 +1240,67 @@ fn prompt_sets_are_saved_edited_and_deleted_with_one_to_twenty_prompts() {
     assert_eq!(registry.prompt_sets().unwrap().len(), 1);
     let _ = std::fs::remove_file(db);
 }
+
+#[tokio::test]
+async fn a_prompt_set_loads_each_model_once_and_keeps_only_a_finished_run() {
+    use anchor_hub::{Choice, PromptSet};
+    let server = ToolServer::serve(false, |body| json!({"response":format!("{} on {}", body["model"].as_str().unwrap(), body["prompt"].as_str().unwrap()),"done":true,"done_reason":"stop"}));
+    let db = std::env::temp_dir().join(format!("anchor-set-run-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
+    let registry = Registry::open_with_host(db.clone(), server.host.clone()).unwrap();
+    let cancel = AtomicBool::new(false);
+    let set = PromptSet { id: "1".into(), name: "Work".into(), prompts: (1..=20).map(|n| format!("Prompt {n}")).collect() };
+    let models = ["fixture:latest", "fixture:b"];
+    let mut progress = Vec::new();
+    let run = registry.run_prompt_set(&set, models, Some(8192), &cancel, |p| progress.push((p.done, p.total))).await.unwrap().unwrap();
+    assert_eq!((progress.len(), progress[0], progress[39]), (40, (0, 40), (39, 40)));
+
+    let requests = server.requests.lock().unwrap().clone();
+    let order: Vec<_> = requests.iter().map(|r| r["model"].as_str().unwrap_or("unload")).collect();
+    let pass = |model: &'static str| std::iter::repeat(model).take(20).chain(["unload"]);
+    assert_eq!(order, pass(models[0]).chain(pass(models[1])).collect::<Vec<_>>());
+    for r in requests.iter().filter(|r| r.is_object()) {
+        assert_eq!(r["options"], json!({"num_ctx":8192,"temperature":0.0,"seed":1,"presence_penalty":0,"frequency_penalty":0,"repeat_penalty":1}));
+        assert_eq!((&r["think"], &r["keep_alive"]), (&json!(false), &json!(60)));
+    }
+    assert_eq!((run.set_name.as_deref(), run.models[0].digest.as_deref(), run.models[1].digest.as_deref()), (Some("Work"), Some("build-1"), Some("build-b")));
+    for (n, prompt) in run.prompts.iter().enumerate() {
+        assert_eq!(prompt.prompt, set.prompts[n]);
+        assert_eq!(prompt.answers.iter().map(|a| a.text.clone()).collect::<Vec<_>>(), models.map(|m| format!("{m} on {}", prompt.prompt)));
+        assert_eq!(prompt.choice, None);
+    }
+    let swapped = run.prompts.iter().filter(|p| p.swapped).count();
+    assert!((1..20).contains(&swapped), "the order is drawn for each prompt, not once: {swapped}");
+
+    // Judging halfway survives a restart, and so does the order.
+    let mut halfway = registry.comparisons().unwrap().remove(0);
+    assert_eq!(halfway.id, run.id);
+    halfway.prompts[0].choice = Some(Choice::B);
+    registry.save_comparison(&halfway).unwrap();
+    let saved = Registry::open_with_host(db.clone(), server.host.clone()).unwrap().comparisons().unwrap();
+    assert_eq!((saved.len(), saved[0].prompts[0].choice, saved[0].prompts[1].choice), (1, Some(Choice::B), None));
+    assert!(saved[0].prompts.iter().zip(&run.prompts).all(|(a, b)| a.swapped == b.swapped));
+
+    // The same model twice, or one that isn't installed, never starts.
+    for wrong in [["fixture:b", "fixture:b"], ["fixture:b", "missing:1b"]] {
+        assert!(registry.run_prompt_set(&set, wrong, None, &cancel, |_| {}).await.is_err(), "{wrong:?}");
+    }
+    assert_eq!(server.requests.lock().unwrap().len(), requests.len());
+    // A model updated halfway leaves answers from two builds, so nothing is kept.
+    let digest = server.digest.clone();
+    let error = registry.run_prompt_set(&set, models, None, &cancel, |p| if p.done == 5 { *digest.lock().unwrap() = "build-2" }).await.unwrap_err();
+    assert!(error.to_string().contains("fixture:latest changed during the run"), "{error}");
+    assert_eq!(registry.comparisons().unwrap().len(), 1);
+
+    // Stop ends a slow answer at once, keeps nothing and frees the model.
+    let slow = ToolServer::serve(false, |_| { std::thread::sleep(Duration::from_millis(1500)); json!({"response":"Late","done":true}) });
+    let stopping = Registry::open_with_host(db.with_extension("stop.db"), slow.host.clone()).unwrap();
+    let stop = Arc::new(AtomicBool::new(false));
+    let trip = stop.clone();
+    std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(400)); trip.store(true, Ordering::Relaxed); });
+    let started = std::time::Instant::now();
+    assert!(stopping.run_prompt_set(&set, models, None, &stop, |_| {}).await.unwrap().is_none());
+    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(stopping.comparisons().unwrap().is_empty());
+    assert_eq!(slow.requests.lock().unwrap().last(), Some(&json!("unload")));
+    for path in [db.clone(), db.with_extension("stop.db")] { let _ = std::fs::remove_file(path); }
+}

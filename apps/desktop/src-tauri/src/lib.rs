@@ -14,7 +14,7 @@ use anchor_core::{BenchRun, HardwareProfile, HwIdentity, Model, StorageScan};
 use anchor_hub::server::{self, EnsureOutcome};
 use anchor_hub::{
     BenchProgress, ChatEvent, CompareEvent, Comparison, Conversation, GenerationStats, Preset,
-    PromptWait, PullProgress, Registry, RepeatsMode, RuleCheck, StoredMessage, ToolCheck, ToolCheckProgress,
+    PromptSet, PromptWait, PullProgress, Registry, RepeatsMode, RuleCheck, StoredMessage, ToolCheck, ToolCheckProgress,
 };
 use anchor_system::Profiler;
 use tauri::ipc::Channel;
@@ -361,6 +361,50 @@ fn list_comparisons(app: AppHandle) -> Result<Vec<Comparison>, String> {
 #[tauri::command]
 fn delete_comparison(app: AppHandle, id: String) -> Result<(), String> {
     registry(&app)?.delete_comparison(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_prompt_set(app: AppHandle, set: PromptSet) -> Result<(), String> {
+    registry(&app)?.save_prompt_set(&set).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_prompt_sets(app: AppHandle) -> Result<Vec<PromptSet>, String> {
+    registry(&app)?.prompt_sets().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_prompt_set(app: AppHandle, id: String) -> Result<(), String> {
+    registry(&app)?.delete_prompt_set(&id).map_err(|e| e.to_string())
+}
+
+/// Runs a prompt set on two models and returns the id of the saved comparison, or
+/// `None` when stopped. The page runs one of these or a comparison at a time, so
+/// both stop through [`stop_comparison`].
+#[tauri::command]
+async fn run_prompt_set(
+    app: AppHandle,
+    set: PromptSet,
+    models: [String; 2],
+    num_ctx: Option<u32>,
+    on_event: Channel<ToolCheckProgress>,
+) -> Result<Option<String>, String> {
+    let state = app.state::<ServerState>();
+    state.comparison_cancel.store(false, Ordering::Relaxed);
+    ensure_server(&app).await?;
+    let registry = registry(&app)?;
+    let _run = state.compare_lock.lock().await;
+    let _work = state.start_work(&registry)?;
+    for model in &models {
+        state.note_load(&registry, model).await;
+    }
+    registry
+        .run_prompt_set(&set, [&models[0], &models[1]], num_ctx, &state.comparison_cancel, |progress| {
+            let _ = on_event.send(progress);
+        })
+        .await
+        .map(|comparison| comparison.map(|c| c.id))
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1193,6 +1237,10 @@ pub fn run() {
             save_comparison,
             list_comparisons,
             delete_comparison,
+            save_prompt_set,
+            list_prompt_sets,
+            delete_prompt_set,
+            run_prompt_set,
             check_tools,
             stop_tool_check,
             saved_tool_check,

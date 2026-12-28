@@ -108,6 +108,8 @@ Rankings describe reported rates for the selected workload and runtime; quality 
 
 **Compare** runs one prompt through two or three models and shows the answers side by side with each model's measured speed. All run with the same fixed settings and randomness off. Say which answer is better and the comparison is kept, so you can read it again later.
 
+- **Prompt sets.** Run up to 20 of your own prompts on two installed models and pick the better answers with the names hidden. Anchor then shows how often each model won, and names the one you preferred only when the difference is clear.
+
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/try-chat-light.png">
   <img src="docs/screenshots/try-chat-dark.png" alt="Try: a streaming chat">
@@ -247,7 +249,7 @@ Conventions worth knowing before contributing:
 | --- | --- |
 | [Benchmark methodology](docs/benchmark-methodology.md) | Workloads, timing formulas, validation and what has been checked live |
 | [Fit methodology](docs/fit-methodology.md) | How the memory verdict is computed and how accurate it is |
-| [Checking and comparing models](docs/model-tools.md) | Hugging Face models, Compare, tool-call check, long prompts, early rules, larger-context copies and the prompt cache limit |
+| [Checking and comparing models](docs/model-tools.md) | Hugging Face models, Compare, prompt sets, tool-call check, long prompts, early rules, larger-context copies and the prompt cache limit |
 | [CLI guide](docs/cli-guide.md) | Workspace controls, every command and scripting |
 | [Development](docs/development.md) | The E2E test runner, releasing the app and publishing the CLI |
 

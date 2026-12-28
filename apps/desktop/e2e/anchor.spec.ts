@@ -121,6 +121,19 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             localStorage.setItem('e2e.comparisons',JSON.stringify(args.comparison?[...rest,args.comparison]:rest));return;
           }
           case 'stop_comparison':state.compareStop=true;return;
+          case 'list_prompt_sets': return JSON.parse(localStorage.getItem('e2e.sets')??'[]');
+          case 'save_prompt_set': case 'delete_prompt_set': {
+            const rest=JSON.parse(localStorage.getItem('e2e.sets')??'[]').filter((s:any)=>s.id!==(args.id??args.set.id));
+            localStorage.setItem('e2e.sets',JSON.stringify(args.set?[...rest,args.set]:rest));return;
+          }
+          case 'run_prompt_set': {
+            state.compareStop=false;const total=args.set.prompts.length*2;
+            for(let done=0;done<total;done++) {emit(args.onEvent,{done,total});await sleep(150);if(state.compareStop)return null;}
+            // The first model always writes "alpha", and is shown second on every other prompt.
+            const comparison={id:'set-'+Date.now(),created_ms:Date.now(),set_name:args.set.name,models:args.models.map((model:string)=>({model,digest:'digest-'+model})),
+              prompts:args.set.prompts.map((prompt:string,i:number)=>({prompt,answers:['alpha','beta'].map(word=>({text:'Reply '+word+' '+(i+1),stats:{...stats}})),swapped:i%2===1,choice:null}))};
+            localStorage.setItem('e2e.comparisons',JSON.stringify([...JSON.parse(localStorage.getItem('e2e.comparisons')??'[]'),comparison]));return comparison.id;
+          }
           case 'create_context_copy': {
             await sleep(400);if(args.from===options.noTools) throw 'ollama error: unsupported architecture';
             const taken=state.models.find((m:any)=>m.id===args.name); if(taken) return {created:false,num_ctx:taken.num_ctx??null};
@@ -1778,5 +1791,101 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await past.getByRole('button',{name:'Delete',exact:true}).click();
     await page.getByRole('alertdialog').getByRole('button',{name:'Delete',exact:true}).click();
     await expect(past).toHaveCount(0);
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('a prompt set is run, judged without names and only calls a clear preference at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page);await nav(page,'Compare').click();
+    const [first,second]=[catalog[0].id,catalog[1].id];
+    const sets=page.getByRole('region',{name:'Prompt sets'}),past=page.getByRole('region',{name:'Past comparisons'});
+    const editor=sets.getByRole('group',{name:'Edit prompt set'}),save=editor.getByRole('button',{name:'Save set'});
+    const paste=(n:number,text:string)=>editor.getByLabel('Prompt '+n,{exact:true}).evaluate((el,text)=>{const data=new DataTransfer();data.setData('text',text);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));},text);
+
+    await sets.getByRole('button',{name:'New set'}).click();
+    await editor.getByLabel('Set name').fill('Work');
+    await expect(save).toBeDisabled();
+    await paste(1,Array.from({length:21},(_,i)=>'Too many '+i).join('\n---\n'));
+    await expect(editor.getByRole('alert')).toContainText('up to 20 prompts. This one has 21.');
+    await expect(save).toBeDisabled();
+    await editor.getByRole('button',{name:'Cancel'}).click();
+    await sets.getByRole('button',{name:'New set'}).click();
+    await editor.getByLabel('Set name').fill('Work');
+    await paste(1,'Task 1\nwith a second line\n---\nTask 2\n---\nTask 3\n---\nTask 4\n---\nTask 5');
+    await expect(editor.getByLabel('Prompt 1',{exact:true})).toHaveValue('Task 1\nwith a second line');
+    await editor.getByRole('button',{name:'Add a prompt'}).click();
+    await editor.getByLabel('Prompt 6',{exact:true}).fill('Task 6');
+    await editor.screenshot({path:test.info().outputPath('prompt-set-editor-'+width+'-'+theme+'.png')});
+    await save.click();
+    await expect(sets).toContainText('6 prompts');
+
+    // Stop keeps nothing, and a run goes on when you leave the page.
+    const run=sets.getByRole('button',{name:'Run set Work'});
+    await expect(run).toBeDisabled();
+    await selectModel(page,'First model',catalog[0].name);await selectModel(page,'Second model',catalog[1].name);
+    await run.click();
+    await expect(sets.getByRole('status')).toContainText(/Work: Prompt \d of 6, model 1 of 2/);
+    await sets.getByRole('button',{name:'Stop',exact:true}).click();
+    await expect(run).toBeEnabled();await expect(past).toHaveCount(0);
+    await run.click();await nav(page,'Settings').click();
+    const activity=page.getByRole('status',{name:'Activity'});
+    await expect(activity).toContainText(/Running Work: Prompt \d of 6, model \d of 2/);
+    await expect(activity.getByRole('button',{name:'Stop set'})).toBeVisible();
+    await expect(activity).toHaveCount(0);
+    await nav(page,'Compare').click();
+    expect(await page.evaluate(()=>(window as any).__e2e.calls.findLast((c:any)=>c.cmd==='run_prompt_set').args.models)).toEqual([first,second]);
+
+    // Picks the answer containing `word` on prompt n, wherever it is shown.
+    const judge=async(n:number,word:string|null)=>{
+      await expect(past).toContainText('Prompt '+n+' of 6.');
+      for(const hint of [first,second,'tok/s']) await expect(past).not.toContainText(hint);
+      const place=await past.getByRole('region',{name:'Answer 1'}).getByText('Reply alpha').count()?1:2;
+      expect(place).toBe(n%2?1:2);
+      await past.getByRole('button',{name:word===null?'About the same':'Answer '+(word==='alpha'?place:3-place),exact:true}).click();
+    };
+    for(const n of [1,2,3]) await judge(n,'alpha');
+    await expect(past).toContainText('Prompt 4 of 6.');
+    expect(await past.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await past.screenshot({path:test.info().outputPath('prompt-set-judging-'+width+'-'+theme+'.png')});
+
+    // Leaving halfway, even quitting, keeps what was judged.
+    await page.reload();await nav(page,'Compare').click();
+    await expect(past).toContainText('Names hidden, 3 of 6 judged');
+    await past.getByRole('button',{name:/Work/}).click();
+    for(const n of [4,5,6]) await judge(n,'alpha');
+    // 6 to 0 is the smallest clear result.
+    await expect(past).toContainText(first+' won 6, '+second+' won 0, 0 about the same.');
+    await expect(past).toContainText('You preferred '+first+'.');
+    await expect(past).toContainText('This is your preference on your prompts, not a quality score.');
+    await expect(past.getByRole('region',{name:'Answer 1'}).nth(1)).toContainText(second);
+    await expect(past.getByText('Your choice',{exact:true})).toHaveCount(6);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(await past.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await past.screenshot({path:test.info().outputPath('prompt-set-result-'+width+'-'+theme+'.png')});
+
+    // 5 to 0 with a tie is not enough, however one-sided it looks.
+    await past.getByRole('button',{name:/Work/}).click();
+    await selectModel(page,'First model',catalog[0].name);await selectModel(page,'Second model',catalog[1].name);
+    await run.click();
+    const latest=past.getByRole('listitem').first();
+    await expect(latest).toContainText('Prompt 1 of 6.');
+    for(const n of [1,2,3,4,5,6]) {
+      await expect(latest).toContainText('Prompt '+n+' of 6.');
+      await latest.getByRole('button',{name:n===6?'About the same':'Answer '+(n%2?2:1),exact:true}).click();
+    }
+    await expect(latest).toContainText(first+' won 0, '+second+' won 5, 1 about the same.');
+    await expect(latest).toContainText('Too close to call.');
+    await expect(latest).not.toContainText('You preferred');
+
+    await sets.getByRole('button',{name:'Edit Work'}).click();
+    await editor.getByRole('button',{name:'Remove prompt 6'}).click();
+    await save.click();
+    await expect(sets).toContainText('5 prompts');
+    await sets.getByRole('button',{name:'Delete Work'}).click();
+    await page.getByRole('alertdialog').getByRole('button',{name:'Delete',exact:true}).click();
+    await expect(run).toHaveCount(0);
+    await expect(past.getByRole('listitem')).toHaveCount(2);
   });
 }
