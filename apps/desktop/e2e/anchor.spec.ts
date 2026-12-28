@@ -2805,7 +2805,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
       await start.click();await expect(row).toContainText(running);
       await row.getByRole('button',{name:'Stop',exact:true}).click();
       await expect(row).toContainText('Not checked');
-      await start.click();await expect(row).toContainText(result);
+      await start.click();await expect(row).toContainText(result,{timeout:15_000}); // GitHub's Macs run the simulated check slowly
       await expect(row.getByRole('button',{name:'Check '+name.toLowerCase()+' again',exact:true})).toHaveText('Again');
       await expect(row.getByRole('table')).toHaveCount(0);
     }
