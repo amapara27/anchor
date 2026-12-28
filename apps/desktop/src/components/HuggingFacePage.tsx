@@ -117,13 +117,12 @@ function VersionRow({ version, model, linked, context, hardware, download, onSel
     arch: model.arch, sizeBytes: model.size_bytes }, hardware, context);
   const label = version.quant ?? version.file;
   const failed = download?.status === "error";
-  return <div role="button" tabIndex={0} aria-label={"Inspect " + version.file} onClick={() => onSelect(model)} onKeyDown={e => {
-    if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onSelect(model); }
-  }} className="row-item cursor-pointer">
+  // The label is the button; its click, like one anywhere on the row, is handled here.
+  return <div onClick={() => onSelect(model)} className="row-item cursor-pointer">
     <div className="flex flex-wrap items-center gap-3">
       <div className="min-w-[180px] flex-1">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-          <h3 className="data break-all text-[13px] font-semibold">{label}</h3>
+          <h3 className="data break-all text-[13px] font-semibold"><button type="button" aria-label={"Inspect " + version.file} className="text-left">{label}</button></h3>
           {linked && <span className="text-[12px] text-accent-text">From your link</span>}
           <span className="data text-[12px] text-fg-muted">{formatBytes(model.size_bytes)}</span>
           <span className={"flex items-center gap-1.5 text-[12px] " + hint.tone}><span className="size-1.5 rounded-full bg-current" aria-hidden />{hint.label} at {formatContext(Math.min(context, spec.context_tokens || DEFAULT_CONTEXT))}

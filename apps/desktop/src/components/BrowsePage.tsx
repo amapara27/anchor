@@ -427,9 +427,10 @@ function TagRow({
         t.tag === selectedTag ? "bg-inset" : "",
       ].join(" ")}
     >
-      <span className="data min-w-0 truncate text-[12px] text-fg" title={t.tag}>
+      {/* Its click is handled by the row, like one anywhere else on it. */}
+      <button type="button" aria-label={`Inspect ${t.tag}`} title={t.tag} className="data min-w-0 truncate text-left text-[12px] text-fg">
         {t.tag}
-      </span>
+      </button>
       <span className="data text-right text-[11px] text-fg-muted">{t.size}</span>
       <span className="data text-right text-[11px] text-fg-muted">{t.context}</span>
       <TagFit

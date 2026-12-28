@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { FitTier, LibraryModel } from "../types";
 import { useModels } from "../lib/useModels";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
@@ -56,12 +56,12 @@ function SuggestedRow({ model, hint, upTo, context, download, onSelect, onTry }:
   onSelect: () => void; onTry: () => void;
 }) {
   const { spec } = model;
-  return <div role="button" tabIndex={0} aria-label={"Inspect " + model.name}
-    onClick={onSelect} onKeyDown={e => {
-      if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onSelect(); }
-    }} className="row-item cursor-pointer">
+  const name = useRef<HTMLButtonElement>(null);
+  // The name is the button; its click, like one anywhere on the row, is handled here.
+  // Focus goes to it first, so closing the inspector comes back to this row.
+  return <div onClick={() => { name.current?.focus({ preventScroll: true }); onSelect(); }} className="row-item cursor-pointer">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <h3 className="text-[14px] font-semibold tracking-tight">{model.name}</h3>
+      <h3 className="text-[14px] font-semibold tracking-tight"><button ref={name} type="button" aria-label={"Inspect " + model.name} className="text-left">{model.name}</button></h3>
       <span className="data text-[12px] text-fg-subtle">{model.id}</span>
     </div>
     <p className="mt-1.5 max-w-[75ch] text-[13px] leading-relaxed text-fg-muted">{spec.blurb}</p>
