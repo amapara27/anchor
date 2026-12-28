@@ -8,7 +8,7 @@ import type { HardwareHint } from "../lib/hint";
 import { tagFit, tagToLibraryModel } from "../lib/tagFit";
 import { useFitContext } from "../lib/useFitContext";
 import { PageHeader, GhostButton } from "./PageHeader";
-import { ProgressTrack } from "./DownloadProgressBar";
+import { DownloadProgressBar, ProgressTrack } from "./DownloadProgressBar";
 import { Dialog } from "./ui/Dialog";
 import { CheckIcon, ChevronDownIcon, DownloadIcon, RefreshIcon, SearchIcon, WarningIcon, XIcon } from "./icons";
 
@@ -415,6 +415,7 @@ function TagRow({
   selectedTag: string | null;
 }) {
   const download = downloads[t.tag];
+  const failed = download?.status === "error";
   const have = installed.has(t.tag);
   const fit = tagFit(t, archFor(t.tag), hardware, useFitContext());
   return (
@@ -454,7 +455,7 @@ function TagRow({
             </button>
           )}
         </span>
-      ) : download ? (
+      ) : download && !failed ? (
         // The listing gives size as a string ("4.9GB"), so there's no byte
         // total to count against — show the percentage only.
         <span className="flex flex-col items-end gap-1">
@@ -478,6 +479,7 @@ function TagRow({
           <DownloadIcon className="size-3" /> Pull
         </button>
       )}
+      {failed && <div className="col-span-full"><DownloadProgressBar download={download} totalBytes={0} /></div>}
     </div>
   );
 }

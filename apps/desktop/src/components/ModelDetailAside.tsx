@@ -7,6 +7,7 @@ import { hardwareHint } from "../lib/hint";
 import { fitsUpTo } from "../lib/fitsUpTo";
 import { tagFit, tagToLibraryModel } from "../lib/tagFit";
 import { useLibraryTags } from "../lib/useLibrary";
+import { useModels } from "../lib/useModels";
 import { startQuickMeasure, stopQuickMeasure, useQuickMeasure } from "../lib/useQuickMeasure";
 import { SegmentedBar } from "./ui/SegmentedBar";
 import { CodeBlock } from "./ui/CodeBlock";
@@ -41,6 +42,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
   onSelectTag: (model: LibraryModel) => void;
 }) {
   const [trying, setTrying] = useState(false);
+  const {cancelDownload} = useModels();
   const quick = useQuickMeasure();
   const ownContext = useOwnContext(model?.status === "installed" ? model.id : null);
   if (!model) return null;
@@ -71,7 +73,10 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
         </div>
         {onClose && <button aria-label="Close model details" onClick={onClose} className="-mr-1 rounded p-1 text-fg-muted transition-colors hover:bg-inset hover:text-fg"><XIcon className="size-4" /></button>}
       </div>
-      {download && download.status !== "done" ? <DownloadProgressBar download={download} totalBytes={model.spec.download_bytes} /> :
+      {download && download.status !== "done" ? <>
+         <DownloadProgressBar download={download} totalBytes={model.spec.download_bytes} />
+         {download.status !== "error" && <GhostButton onClick={() => cancelDownload(model.id)} className="self-start">Cancel download</GhostButton>}
+       </> :
        installed ? <div className="flex flex-wrap gap-2">
          {canChat(model) && <PrimaryButton disabled={trying} onClick={() => {setTrying(true); void onOpenInChat(fitCtx).finally(()=>setTrying(false));}}>{trying ? "Opening…" : "Try model"}</PrimaryButton>}
          <GhostButton onClick={onBenchmark}>Benchmark</GhostButton>

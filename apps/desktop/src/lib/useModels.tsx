@@ -143,7 +143,7 @@ function useModelsState() {
           setDownloads((d) => {
             const cur = d[id];
             if (!cur) return d;
-            return { ...d, [id]: { ...cur, status: "error", error: String(e) } };
+            return { ...d, [id]: { ...cur, status: "error", error: `Download failed: ${e}` } };
           });
         })
         .finally(() => {
@@ -203,6 +203,7 @@ function useModelsState() {
     reload,
     startDownload,
     cancelDownload,
+    dismissDownload: clearDownload,
     removeModel,
     setTags,
     setNote,

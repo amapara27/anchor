@@ -138,6 +138,6 @@ function VersionRow({ version, model, linked, context, hardware, download, onSel
         download && !failed ? <Button onClick={e => { e.stopPropagation(); onCancel(); }} className="text-xs">Cancel download</Button> :
         <Button aria-label={"Download " + version.file} onClick={e => { e.stopPropagation(); onDownload(); }} className="text-xs"><DownloadIcon className="size-3.5" />Download</Button>}
     </div>
-    {failed ? <p role="alert" className="mt-2 text-[12px] text-danger">{download.error}</p> : download && <DownloadProgressBar download={download} totalBytes={model.size_bytes ?? 0} />}
+    {download && <DownloadProgressBar download={download} totalBytes={model.size_bytes ?? 0} />}
   </div>;
 }

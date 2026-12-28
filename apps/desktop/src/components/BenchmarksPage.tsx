@@ -12,6 +12,7 @@ import { renderBenchmarkCard, type BenchmarkCardData } from "../lib/exportImage"
 import { savePng } from "../lib/savePng";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { Meta, PageHeader, GhostButton, PrimaryButton } from "./PageHeader";
+import { DownloadProgressBar } from "./DownloadProgressBar";
 import { Dialog } from "./ui/Dialog";
 import { ModelSelect } from "./ui/ModelSelect";
 import { Select } from "./ui/Select";
@@ -418,7 +419,7 @@ function RunSetupCard({
     </div>}
     {runtime === "mlx" && mlx.notice && <p role="status" className="col-span-full text-xs text-fg-muted">{mlx.notice}</p>}
     {ollamaDownloading && <p role="status" className="col-span-full text-xs text-fg-muted">Downloading model · {Math.round(ollamaDownload.progress * 100)}%</p>}
-    {runtime === "ollama" && ollamaDownload?.error && <p role="alert" className="col-span-full text-xs text-danger">{ollamaDownload.error}</p>}
+    {runtime === "ollama" && ollamaDownload?.error && <div className="col-span-full"><DownloadProgressBar download={ollamaDownload} totalBytes={0} /></div>}
     <p className="col-span-full text-xs text-fg-muted">Nine workloads · {repeatsMode === "thorough" ? "3 repeats each" : "3 repeats for short runs; 1 for long generations"} · warmups excluded from results</p>
   </section>;
 }

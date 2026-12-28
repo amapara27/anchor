@@ -74,7 +74,7 @@ function SuggestedRow({ model, hint, upTo, context, download, onSelect, onTry }:
       </span>
       <DownloadAction model={model} onTry={onTry} />
     </div>
-    {download && !download.error && <DownloadProgressBar download={download} totalBytes={spec.download_bytes} />}
+    {download && <DownloadProgressBar download={download} totalBytes={spec.download_bytes} />}
   </div>;
 }
 

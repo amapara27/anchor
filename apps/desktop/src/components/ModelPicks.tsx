@@ -36,8 +36,7 @@ export function ModelPicks({ use, onUse, onTry }: {
           </span>
           <DownloadAction model={model} onTry={() => onTry(model.id, context)} />
         </div>
-        {download?.error ? <p role="alert" className="mt-2 text-[12px] text-danger">{download.error}</p> :
-          download && <DownloadProgressBar download={download} totalBytes={model.spec.download_bytes} />}
+        {download && <DownloadProgressBar download={download} totalBytes={model.spec.download_bytes} />}
       </li>;
     })}</ul> : !loading && <p className="rounded-card border border-dashed border-hair2 px-4 py-6 text-sm text-fg-muted">{profile?.memory_bytes
       ? `No ${label.toLowerCase()} pick fits this Mac at ${formatContext(context)} of context.`

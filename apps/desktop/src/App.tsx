@@ -49,7 +49,7 @@ function Workspace() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [openModel, setOpenModel] = useState<{ id: string; nonce: number } | null>(null);
   const [benchModel, setBenchModel] = useState<{ id: string; nonce: number } | null>(null);
-  const { downloads, cancelDownload } = useModels();
+  const { downloads, cancelDownload, dismissDownload } = useModels();
   const { create, runningIds, stop, conversations } = useChat();
   const navigate = (next: Tab, sub?: ModelsTab) => {
     setVisited(v => new Set([...v, next]));
@@ -120,7 +120,8 @@ function Workspace() {
       {readySet && <span>{readySet.set_name} is ready to judge <button onClick={() => { navigate("models", "compare"); judgeReady(); }} className="text-accent-text">Judge it</button> <button onClick={() => setReady(null)} className="text-accent-text">Dismiss</button></span>}
       {jobError && <span role="alert">{jobError}<button onClick={()=>setJobError("")}>Dismiss</button></span>}
       {Object.values(downloads).map(d => <span key={d.modelId} className="flex items-center gap-2">{d.modelId}: {d.error ?? d.status}
-        {d.status === "downloading" && <button onClick={() => cancelDownload(d.modelId)} className="text-accent-text">Cancel download</button>}</span>)}
+        {d.status === "downloading" && <button onClick={() => cancelDownload(d.modelId)} className="text-accent-text">Cancel download</button>}
+        {d.status === "error" && <button onClick={() => dismissDownload(d.modelId)} className="text-accent-text">Dismiss</button>}</span>)}
       {Array.from(runningIds).map(id => <span key={id} className="flex items-center gap-2">Trying {conversations.find(c => c.id === id)?.model}
         <button onClick={() => stop(id)} className="text-accent-text">Stop</button></span>)}
     </div>}
