@@ -4,7 +4,7 @@
 use anchor_hub::db::*;
 use anchor_core::{ArchMeta, BenchRun, BenchSample, BenchSource, EnvTelemetry, HwIdentity, MatchQuality, Model, ModelStatus};
 use rusqlite::Connection;
-const SCHEMA_VERSION: i64 = 16;
+const SCHEMA_VERSION: i64 = 17;
 
 fn model(id: &str, status: ModelStatus) -> Model {
     Model {
@@ -110,6 +110,22 @@ fn migrate_upgrades_a_pre_runner_database_without_losing_rows() {
         .query_row("SELECT count(*) FROM bench_runs", [], |r| r.get(0))
         .unwrap();
     assert_eq!(n, 0);
+}
+
+#[test]
+fn migrate_adds_comparisons_and_prompt_sets_to_a_v16_database() {
+    let mut conn = in_memory();
+    replace_all(&mut conn, &[model("kept:7b", ModelStatus::Installed)]).unwrap();
+    // As version 16 left it: everything but the two tables version 17 adds.
+    conn.execute_batch("DROP TABLE comparisons; DROP TABLE prompt_sets; PRAGMA user_version = 16;").unwrap();
+
+    migrate(&mut conn).unwrap();
+
+    assert_eq!(read_all(&conn).unwrap()[0].id, "kept:7b");
+    for table in ["comparisons", "prompt_sets"] {
+        let n: i64 = conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0, "{table}");
+    }
 }
 
 fn hw(chip: &str, cores: u32, gpu: u32, mem: u32) -> HwIdentity {

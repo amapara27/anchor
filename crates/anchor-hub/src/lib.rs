@@ -16,6 +16,7 @@ use rusqlite::Connection;
 
 pub mod bench;
 pub mod chat;
+pub mod comparison;
 pub mod db;
 pub mod gguf;
 pub mod hugging_face;
@@ -32,6 +33,7 @@ pub mod tool_check;
 pub use bench::{BenchProgress, RepeatsMode, Scenario, CATALOG, SUITE_ID, SUITE_VERSION};
 pub use db::{Conversation, Preset, StoredMessage, DEFAULT_PRESET_ID};
 pub use chat::ChatEvent;
+pub use comparison::{Choice, ComparedAnswer, ComparedModel, ComparedPrompt, Comparison};
 pub use prompt_wait::{PromptWait, PromptWaitSize};
 pub use rule_check::RuleCheck;
 pub use tool_check::{ToolCheck, ToolCheckProgress};

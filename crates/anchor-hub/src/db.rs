@@ -14,7 +14,7 @@ use rusqlite::Connection;
 use crate::Result;
 
 /// The schema version this build expects. Bump alongside a new `V*` constant.
-const SCHEMA_VERSION: i64 = 16;
+const SCHEMA_VERSION: i64 = 17;
 
 /// The preset a conversation falls back to when it has none of its own. Seeded
 /// by [`V6`] and never deleted — the Settings panel edits this row, which is why
@@ -511,6 +511,42 @@ pub(crate) fn has_prompt_wait(conn: &Connection, model: &str) -> Result<bool> {
     Ok(conn.query_row(sql, [model], |r| r.get(0))?)
 }
 
+/// Saved comparisons, and the prompt sets a person writes. A judged prompt set is
+/// a comparison with several prompts. New tables only, like [`V15`].
+const V17: &str = "
+    CREATE TABLE IF NOT EXISTS comparisons (
+        id          TEXT PRIMARY KEY,
+        created_ms  INTEGER NOT NULL,
+        report_json TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS prompt_sets (
+        id           TEXT PRIMARY KEY,
+        name         TEXT NOT NULL,
+        prompts_json TEXT NOT NULL
+    );
+";
+
+pub(crate) fn save_comparison(conn: &Connection, comparison: &crate::Comparison) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO comparisons (id, created_ms, report_json) VALUES (?1, ?2, ?3)",
+        rusqlite::params![comparison.id, comparison.created_ms, serde_json::to_string(comparison)?],
+    )?;
+    Ok(())
+}
+
+/// Every saved comparison, newest first.
+// ponytail: reads every answer too; list a summary instead if hundreds of long runs make it slow.
+pub(crate) fn list_comparisons(conn: &Connection) -> Result<Vec<crate::Comparison>> {
+    let mut stmt = conn.prepare("SELECT report_json FROM comparisons ORDER BY created_ms DESC")?;
+    let reports = stmt.query_map([], |r| r.get::<_, String>(0))?.collect::<rusqlite::Result<Vec<_>>>()?;
+    Ok(reports.iter().map(|r| serde_json::from_str(r)).collect::<serde_json::Result<Vec<_>>>()?)
+}
+
+pub(crate) fn delete_comparison(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM comparisons WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 /// Brings the database up to [`SCHEMA_VERSION`]. Idempotent.
 ///
 /// Uses SQLite's built-in `user_version` pragma rather than a migrations table:
@@ -579,6 +615,9 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
     }
     if version < 16 {
         tx.execute_batch(V16)?;
+    }
+    if version < 17 {
+        tx.execute_batch(V17)?;
     }
     tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
     tx.commit()?;
