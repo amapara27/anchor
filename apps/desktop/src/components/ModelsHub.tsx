@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import type { LibraryModel, ModelsTab, PromptWait } from "../types";
 import { useModels } from "../lib/useModels";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
 import { formatBytes, formatContext } from "../lib/format";
+import { canChat } from "../lib/catalog";
 import { hardwareHint } from "../lib/hint";
 import { fitsUpTo } from "../lib/fitsUpTo";
+import { PICKS, type Use } from "../lib/picks";
 import { DEFAULT_CONTEXT } from "../lib/fit";
 import { FIT_CONTEXTS, setFitContext, useFitContext } from "../lib/useFitContext";
 import { refreshMeasurements, useMeasurements } from "../lib/useMeasurements";
@@ -13,6 +14,8 @@ import { OUTDATED, refreshSavedChecks, useSavedChecks } from "../lib/useSavedChe
 import { onDisk, useStorageScan } from "../lib/useStorageScan";
 import { useServerStatus } from "../lib/useServerStatus";
 import { ModelDetailAside } from "./ModelDetailAside";
+import { FirstRun, OllamaLink } from "./FirstRun";
+import { ModelPicks } from "./ModelPicks";
 import { SuggestedModels } from "./SuggestedModels";
 import { NewModelsNotice } from "./NewModelsNotice";
 import { BrowsePage } from "./BrowsePage";
@@ -82,6 +85,14 @@ export function ModelsHub({shown, openModel, initialTab = "installed", onTabChan
   useEffect(() => { setTab(initialTab); if (initialTab === "compare") setCompared(true); if (initialTab === "browse") setFindMode("browse"); }, [initialTab]);
   useEffect(() => { if (openModel) { setTab("installed"); setSelected(models.find(m => m.id === openModel.id) ?? null); } }, [openModel, models]);
   const installed = models.filter(m => m.status === "installed");
+  const [use, setUse] = useState<Use>("chat");
+  // Set once Ollama answers with no models, so the last step shows only after a first download.
+  const [firstRun, setFirstRun] = useState(false);
+  const connected = server?.reachable === true && !error;
+  useEffect(() => { if (connected && !loading && installed.length === 0) setFirstRun(true); }, [connected, loading, installed.length]);
+  const ready = firstRun ? installed.find(canChat) : undefined;
+  const tryModel = (id: string, context = fitCtx) => onTry(id, Math.min(context, models.find(m => m.id === id)?.spec.context_tokens || context))
+    .then(() => setFirstRun(false)).catch(e => setActionError(String(e)));
   const {scan} = useStorageScan(installed.map(m => m.id).sort().join());
   const select = (id: string) => {
     selectionTrigger.current = document.activeElement as HTMLElement;
@@ -110,6 +121,8 @@ export function ModelsHub({shown, openModel, initialTab = "installed", onTabChan
   if (sort) rows.sort((a, b) => score[sort](b) - score[sort](a));
   const active = selected ? models.find(m => m.id === selected.id) ?? selected : null;
   const switchTab = (next: ModelsTab) => { setTab(next); onTabChange(next); setSelected(null); if (next === "compare") setCompared(true); };
+  const firstSteps = <FirstRun missing={missing} connected={connected} ready={ready} use={use} onUse={setUse} onFind={() => switchTab("discover")} onTry={tryModel}
+    onAsk={m => void tryModel(m.id, PICKS[use].models.some(p => p.id === m.id) ? PICKS[use].context : fitCtx)} />;
   return <div className="scrollbar-slim min-w-0 flex-1 overflow-y-auto">
     <div className="tool-page">
       <PageHeader title={tab === "compare" ? "Compare" : "Models"}
@@ -125,19 +138,19 @@ export function ModelsHub({shown, openModel, initialTab = "installed", onTabChan
           </label>
           {tab !== "compare" && <PrimaryButton onClick={() => switchTab("discover")}><PlusIcon className="size-3.5" />Add model</PrimaryButton>}
         </>} />
-      {missing && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-hair p-3 text-sm"><span className="flex-1">Anchor needs Ollama to run models.</span>
-        <a href="https://ollama.com/download" onClick={e => { e.preventDefault(); void openUrl(e.currentTarget.href); }} className="text-accent-text underline underline-offset-4">Install Ollama</a></div>}
+      {missing && !(tab === "installed" && installed.length === 0) && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-hair p-3 text-sm"><span className="flex-1">Anchor needs Ollama to run models.</span>
+        <OllamaLink className="text-accent-text underline underline-offset-4">Install Ollama</OllamaLink></div>}
       <Tabs ariaLabel="Models view" value={tab === "browse" ? "discover" : tab} onChange={switchTab} items={[{key:"installed",label:"Installed",count:installed.length},{key:"discover",label:"Find"},{key:"compare",label:"Compare"}]} />
       <div className={"model-workspace " + (active && tab !== "compare" ? "has-inspector" : "")}><div className="model-content flex min-w-0 flex-col gap-5">
       {tab === "installed" && <NewModelsNotice shown={shown} installed={installed.map(m => m.id)} onSee={m => { switchTab("discover"); setFindMode("browse"); setSelected(m); }} />}
-      {tab === "installed" && <div className="flex flex-wrap items-center gap-3">
+      {tab === "installed" && !loading && ready && firstSteps}
+      {tab === "installed" && installed.length > 0 && <div className="flex flex-wrap items-center gap-3">
         <label className="flex h-8 min-w-[180px] flex-1 items-center gap-2 rounded-control border border-hair bg-inset px-3 transition-colors hover:border-hair2 focus-within:border-hair2 focus-within:ring-2 focus-within:ring-accent-line"><SearchIcon className="size-3.5 text-fg-muted" /><input aria-label="Search installed models" placeholder="Search installed models…" value={query} onChange={e => setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-fg-subtle" /></label>
         <div className="button-group"><button aria-pressed={fitsOnly} onClick={() => setFitsOnly(v=>!v)}>Fits at {formatContext(fitCtx)}</button></div>
         <button aria-label="Refresh installed models" title="Refresh installed models" onClick={reload} className="flex size-8 items-center justify-center rounded-control border border-hair text-fg-muted transition-colors hover:border-hair2 hover:text-fg"><RefreshIcon className="size-3.5" /></button>
       </div>}
       {(actionError || (error && !missing)) && <div role="alert" className="flex items-center gap-3 rounded-lg border border-hair p-3 text-sm"><span className="flex-1">{actionError ?? error}</span><button onClick={() => {setActionError(null); reload();}} className="text-accent-text">Retry</button></div>}
-      {tab === "installed" && (loading ? <p role="status">Loading your models…</p> : installed.length === 0 ?
-        <div className="py-12"><h2 className="text-lg font-medium">Choose your first local model</h2><PrimaryButton onClick={() => switchTab("discover")} className="mt-4">Find a model</PrimaryButton></div> :
+      {tab === "installed" && (loading ? <p role="status">Loading your models…</p> : installed.length === 0 ? firstSteps :
         <div aria-label="Installed model list" className="model-table">
           <div className="model-columns model-table-header th"><span aria-hidden>model</span><span aria-hidden>size</span><span aria-hidden>quant</span><span aria-hidden>fit @ {formatContext(fitCtx)}</span>
             {sortHeading("decode", "decode", "Sort by decode speed, fastest first")}
@@ -158,7 +171,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", onTabChan
         </div>)}
       {(tab === "discover" || tab === "browse") && <div>
         <div className="button-group mb-5">{([['discover','Suggested'],['browse','Ollama library']] as const).map(([mode,label])=><button key={mode} aria-pressed={findMode === mode} onClick={() => setFindMode(mode)}>{label}</button>)}</div>
-        {findMode === "discover" ? <SuggestedModels onSelect={select} /> : <BrowsePage onSelect={setSelected} selectedTag={selected?.id ?? null} />}
+        {findMode === "discover" ? <div className="flex flex-col gap-8"><ModelPicks use={use} onUse={setUse} onTry={tryModel} /><SuggestedModels onSelect={select} onTry={tryModel} /></div> : <BrowsePage onTry={tryModel} onSelect={setSelected} selectedTag={selected?.id ?? null} />}
       </div>}
       {compared && <div hidden={tab !== "compare"}><ModelComparison onBusy={onCompareBusy} /></div>}
       </div>
@@ -167,7 +180,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", onTabChan
           ollamaVersion={server?.version ?? null} host={server?.host || "http://localhost:11434"} hostLocal={server?.local ?? true}
           onSelectTag={setSelected} download={downloads[active.id]} hardware={profile}
           onDownload={() => startDownload(active.id)} onRemove={() => setPendingRemove(true)}
-          onOpenInChat={context => onTry(active.id, context).catch(e=>{setActionError(String(e));})} onBenchmark={() => onBenchmark(active.id)} />
+          onOpenInChat={context => tryModel(active.id, context)} onBenchmark={() => onBenchmark(active.id)} />
       </section>}
       </div>
       <ConfirmDialog open={pendingRemove} title="Remove model?" body={"Remove " + (active?.name ?? "model") + " from disk? You can download it again, or create it again if it is a copy you made."} confirmLabel="Remove" onCancel={() => setPendingRemove(false)} onConfirm={() => {

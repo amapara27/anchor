@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { BenchRun, DownloadState, HardwareProfile, LibraryModel } from "../types";
 import { formatBytes, formatContext, formatParams, formatTokSec, parseSize, parseTagParams, parseTagQuant } from "../lib/format";
+import { canChat } from "../lib/catalog";
 import { DEFAULT_CONTEXT, ollamaDefaultContext } from "../lib/fit";
 import { hardwareHint } from "../lib/hint";
 import { fitsUpTo } from "../lib/fitsUpTo";
@@ -72,7 +73,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
       </div>
       {download && download.status !== "done" ? <DownloadProgressBar download={download} totalBytes={model.spec.download_bytes} /> :
        installed ? <div className="flex flex-wrap gap-2">
-         <PrimaryButton disabled={trying} onClick={() => {setTrying(true); void onOpenInChat(fitCtx).finally(()=>setTrying(false));}}>{trying ? "Opening…" : "Try model"}</PrimaryButton>
+         {canChat(model) && <PrimaryButton disabled={trying} onClick={() => {setTrying(true); void onOpenInChat(fitCtx).finally(()=>setTrying(false));}}>{trying ? "Opening…" : "Try model"}</PrimaryButton>}
          <GhostButton onClick={onBenchmark}>Benchmark</GhostButton>
          <button type="button" onClick={onRemove} aria-label="Remove model" title="Remove model" className="ml-auto flex size-8 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-inset hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-line"><TrashIcon className="size-4" /></button>
        </div> : <PrimaryButton onClick={onDownload}>Download · {formatBytes(model.spec.download_bytes)}</PrimaryButton>}

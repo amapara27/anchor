@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import type { HardwareProfile, LibraryModel } from "../../types";
+import { canChat } from "../../lib/catalog";
 import { formatBytes } from "../../lib/format";
 import { DEFAULT_CONTEXT } from "../../lib/fit";
 import { hardwareHint, type HardwareHint } from "../../lib/hint";
@@ -44,7 +45,7 @@ export function ModelSelect({
 }) {
   const options = useMemo<SelectOption[]>(
     () =>
-      models.map((m) => {
+      models.filter(canChat).map((m) => {
         const meta: ModelMeta = {
           installed: m.status === "installed",
           size: m.size_bytes != null ? formatBytes(m.size_bytes) : null,

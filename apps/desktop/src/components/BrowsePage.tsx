@@ -64,8 +64,10 @@ function formatPulls(n: number): string {
  */
 export function BrowsePage({
   onSelect,
+  onTry,
   selectedTag,
 }: {
+  onTry: (id: string) => void;
   /** Opens a clicked tag row in the shared detail aside. */
   onSelect: (m: LibraryModel) => void;
   selectedTag: string | null;
@@ -244,6 +246,10 @@ export function BrowsePage({
         installed={installed}
         downloads={downloads}
         onPull={startDownload}
+        onTry={(id) => {
+          setOpenEntry(null);
+          onTry(id);
+        }}
         archFor={archFor}
         hardware={profile}
         onResolve={resolve}
@@ -386,6 +392,7 @@ function TagRow({
   installed,
   downloads,
   onPull,
+  onTry,
   archFor,
   hardware,
   onResolve,
@@ -398,6 +405,7 @@ function TagRow({
   installed: Set<string>;
   downloads: ReturnType<typeof useModels>["downloads"];
   onPull: (id: string) => void;
+  onTry: (id: string) => void;
   archFor: (tag: string) => ArchMeta | null;
   hardware: HardwareProfile | null;
   onResolve: (tag: string, digest: string) => void;
@@ -431,6 +439,19 @@ function TagRow({
       {have ? (
         <span className="flex items-center justify-end gap-1.5 text-[11px] text-ok">
           <CheckIcon className="size-3" /> installed
+          {!entry.capabilities.includes("embedding") && (
+            <button
+              type="button"
+              aria-label={`Try ${t.tag}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onTry(t.tag);
+              }}
+              className="ml-1 cursor-pointer text-accent-text focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+            >
+              Try
+            </button>
+          )}
         </span>
       ) : download ? (
         // The listing gives size as a string ("4.9GB"), so there's no byte
@@ -474,6 +495,7 @@ function TagPickerDialog({
   installed,
   downloads,
   onPull,
+  onTry,
   archFor,
   hardware,
   onResolve,
@@ -488,6 +510,7 @@ function TagPickerDialog({
   installed: Set<string>;
   downloads: ReturnType<typeof useModels>["downloads"];
   onPull: (id: string) => void;
+  onTry: (id: string) => void;
   archFor: (tag: string) => ArchMeta | null;
   hardware: HardwareProfile | null;
   onResolve: (tag: string, digest: string) => void;
@@ -574,6 +597,7 @@ function TagPickerDialog({
               installed={installed}
               downloads={downloads}
               onPull={onPull}
+              onTry={onTry}
               archFor={archFor}
               hardware={hardware}
               onResolve={onResolve}

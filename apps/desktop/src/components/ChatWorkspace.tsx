@@ -5,6 +5,7 @@ import { useModels } from "../lib/useModels";
 import { TRIAL_PRESET, usePresets } from "../lib/usePresets";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
 import { useResidency } from "../lib/useResidency";
+import { canChat } from "../lib/catalog";
 import { formatContext } from "../lib/format";
 import { DEFAULT_CONTEXT } from "../lib/fit";
 import { hardwareHint } from "../lib/hint";
@@ -91,7 +92,7 @@ export function ChatWorkspace() {
   // and the first message failed. Only an installed model may be the default.
   useEffect(() => {
     if (model || models.length === 0) return;
-    const installed = models.filter((m) => m.status === "installed");
+    const installed = models.filter((m) => m.status === "installed" && canChat(m));
     setModel(installed.find((m) => m.id === DEFAULT_MODEL)?.id ?? installed[0]?.id ?? "");
   }, [models, model]);
 

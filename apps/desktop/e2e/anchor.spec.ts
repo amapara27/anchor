@@ -988,7 +988,7 @@ test('missing Ollama keeps the saved library and links to the installer',async({
 
 test('missing Ollama with nothing saved still links to the installer',async({page})=>{
   await boot(page,{missing:'empty'});
-  await expect(page.getByRole('link',{name:/install ollama/i})).toHaveAttribute('href',/^https:\/\/ollama\.com(\/|$)/);
+  await expect(page.getByRole('link',{name:/get ollama/i})).toHaveAttribute('href',/^https:\/\/ollama\.com(\/|$)/);
 });
 
 test('a window that opens behind another still learns that Ollama is missing',async({page})=>{
@@ -1526,3 +1526,115 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await page.screenshot(shot('prompt-cut-try'));
   });
 }
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('first run goes from no Ollama to a first answer at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,{fullCatalog:true,empty:true,missing:'empty'});
+    const steps=page.getByRole('list',{name:'Get started'}),current=steps.locator('[aria-current=step]');
+    const shot=(name:string)=>page.screenshot({path:test.info().outputPath('first-run-'+name+'-'+width+'-'+theme+'.png')});
+    await expect(current).toContainText('Ollama');
+    await expect(current.getByRole('link',{name:'Get Ollama',exact:true})).toHaveAttribute('href','https://ollama.com/download');
+    await expect(steps.getByRole('button',{name:/^Download /})).toHaveCount(0);
+    await shot('ollama');
+
+    // Installing Ollama finishes the first step without pressing anything.
+    await page.evaluate(()=>{(window as any).__e2e.missing=null;});
+    const pick=(name:string)=>current.getByRole('listitem',{name,exact:true});
+    await expect(pick('Qwen 3.5 9B')).toContainText('A good place to start',{timeout:15_000});
+    await expect(pick('Qwen 3.5 9B')).toContainText('Fits at 8K');
+    await expect(pick('Gemma 4 E4B')).toContainText('Faster');
+    await expect(current).toContainText('Picks checked December 2026');
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await shot('model');
+    await current.getByRole('button',{name:'Documents',exact:true}).click();
+    await expect(pick('Gemma 4 E4B')).toHaveCount(0);
+    await expect(pick('Qwen 3.5 4B')).toContainText('Fits at 32K');
+    await pick('Qwen 3.5 4B').getByRole('button',{name:'Download Qwen 3.5 4B',exact:true}).click();
+    await expect(pick('Qwen 3.5 4B').getByRole('button',{name:'Cancel download',exact:true})).toBeVisible();
+
+    const ask=current.getByRole('button',{name:'Ask it something',exact:true});
+    await expect(ask).toBeVisible();
+    await expect(page.getByRole('button',{name:'Inspect Qwen 3.5 4B',exact:true})).toBeVisible();
+    await shot('answer');
+    await ask.click();
+    await expect(page.getByRole('combobox',{name:'Chat model'})).toContainText('Qwen 3.5 4B');
+    await expect(page.getByRole('combobox',{name:'Inference preset'})).toContainText('32K context');
+    await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeFocused();
+    await nav(page,'Explore').click();
+    await expect(page.getByRole('button',{name:'Inspect Qwen 3.5 4B',exact:true})).toBeVisible();
+    await expect(steps).toHaveCount(0);
+  });
+
+  test('Find opens with picks, offers Try once installed and leaves out models that cannot chat at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,{fullCatalog:true,installed:[{id:'nomic-embed-text',name:'Nomic Embed Text'},{id:'fixture-library:8b',name:'fixture-library:8b'}]});
+    await expect(page.getByRole('button',{name:'Inspect fixture-library:8b',exact:true})).toBeVisible();
+    await expect(page.getByRole('list',{name:'Get started'})).toHaveCount(0);
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'All suggested models',exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Inspect Llama 3.1 8B',exact:true})).toBeVisible();
+    for(const m of fullCatalog.filter((m:any)=>m.capabilities.includes('embedding'))) await expect(page.getByRole('button',{name:'Inspect '+m.name,exact:true})).toHaveCount(0);
+
+    const picks=page.getByRole('region',{name:'What do you want it for?'}),fast=picks.getByRole('listitem',{name:'Gemma 4 E4B',exact:true});
+    await fast.getByRole('button',{name:'Download Gemma 4 E4B',exact:true}).click();
+    await expect(fast).toContainText('Installed');
+    await picks.screenshot({path:test.info().outputPath('model-picks-'+width+'-'+theme+'.png')});
+    // The same model in the full list offers it too, at the context picked in the header.
+    await page.getByRole('button',{name:'Inspect Gemma 4 E4B',exact:true}).getByRole('button',{name:'Try Gemma 4 E4B',exact:true}).click();
+    const message=page.getByRole('textbox',{name:'Message',exact:true});
+    await expect(message).toBeFocused();
+    await expect(page.getByRole('combobox',{name:'Inference preset'})).toContainText('4K context');
+    await page.getByRole('combobox',{name:'Chat model'}).click();
+    await expect(page.getByRole('option').filter({hasText:'Gemma 4 E4B'})).toHaveCount(1);
+    await expect(page.getByRole('option').filter({hasText:'Nomic Embed Text'})).toHaveCount(0);
+    await page.keyboard.press('Escape');
+
+    await nav(page,'Explore').click();
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    await page.getByRole('button',{name:'Ollama library',exact:true}).click();
+    await page.getByRole('button',{name:/^fixture-library/}).click();
+    await page.getByRole('dialog').getByRole('button',{name:'Try fixture-library:8b',exact:true}).click();
+    await expect(message).toBeFocused();
+    await expect(page.getByRole('combobox',{name:'Chat model'})).toContainText('fixture-library:8b');
+  });
+}
+
+// GPU limits are the lower share of memory macOS gives each size.
+for (const [gib,gpu,expected] of [
+  [8,2/3,{Chat:['Qwen 3.5 4B','Ministral 3 3B'],Code:['Qwen 3.5 4B'],Documents:['Qwen 3.5 4B']}],
+  [16,2/3,{Chat:['Qwen 3.5 9B','Gemma 4 E4B'],Code:['Qwen 3.5 9B','Qwen 3.5 4B'],Documents:['Qwen 3.5 9B','Qwen 3.5 4B']}],
+  [32,2/3,{Chat:['Qwen 3.5 9B','Gemma 4 E4B','Qwen 3.8 27B'],Code:['Qwen 3.5 9B','Qwen 3.5 4B','Qwen 3.8 27B'],Documents:['Qwen 3.5 9B','Qwen 3.5 4B','Qwen 3.8 27B']}],
+  [64,3/4,{Chat:['Qwen 3.8 27B','Gemma 4 26B A4B'],Code:['Qwen 3.8 27B','Qwen 3.6 35B A3B'],Documents:['Qwen 3.8 27B','Qwen 3.6 35B A3B']}],
+] as [number,number,Record<string,string[]>][]) test('every use has picks that fit a '+gib+' GB Mac',async({page})=>{
+  await boot(page,{fullCatalog:true,hardware:{memory_bytes:gib*1024**3,gpu_memory_limit_bytes:Math.round(gib*gpu*1024**3)}});
+  await page.getByRole('tab',{name:'Find',exact:true}).click();
+  const picks=page.getByRole('region',{name:'What do you want it for?'});
+  const labels=['A good place to start','Faster','Stronger, but tight'];
+  for(const [use,names] of Object.entries(expected)){
+    await picks.getByRole('button',{name:use,exact:true}).click();
+    await expect(picks.getByRole('listitem')).toHaveCount(names.length);
+    for(const [i,name] of names.entries()){
+      const row=picks.getByRole('listitem').nth(i);
+      await expect(row.getByRole('heading')).toHaveText(name);
+      await expect(row).toContainText(labels[i]);
+      await expect(row).toContainText(/Fits at|Tight at/);
+    }
+  }
+});
+
+test('a failed pick can be downloaded again',async({page})=>{
+  await boot(page,{fullCatalog:true,empty:true,failDownload:true});
+  const start=page.getByRole('listitem',{name:'Qwen 3.5 9B',exact:true});
+  await start.getByRole('button',{name:'Download Qwen 3.5 9B',exact:true}).click();
+  await expect(start.getByRole('alert')).toContainText('connection lost');
+  await expect(start.getByRole('button',{name:'Download Qwen 3.5 9B',exact:true})).toBeEnabled();
+});
+
+test('picks say so when nothing fits',async({page})=>{
+  await boot(page,{fullCatalog:true,hardware:{memory_bytes:4*1024**3,gpu_memory_limit_bytes:2*1024**3}});
+  await page.getByRole('tab',{name:'Find',exact:true}).click();
+  await expect(page.getByRole('region',{name:'What do you want it for?'})).toContainText('No chat pick fits this Mac at 8K of context.');
+});

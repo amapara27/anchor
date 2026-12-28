@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import type { ModelsTab, Tab, Preset } from "./types";
 import { ModelsProvider, useModels } from "./lib/useModels";
 import { ChatProvider, useChat } from "./lib/useChat";
@@ -64,7 +65,8 @@ function Workspace() {
     await invoke("save_preset", {preset});
     window.dispatchEvent(new Event("anchor:presets"));
     await create(id, preset.id);
-    navigate("chat");
+    flushSync(() => navigate("chat"));
+    document.querySelector<HTMLElement>('textarea[aria-label="Message"]')?.focus();
   };
   const inspectModel = (id: string) => { navigate("models", "installed"); setOpenModel({ id, nonce: Date.now() }); };
   return <div className="flex h-dvh flex-col overflow-hidden">
