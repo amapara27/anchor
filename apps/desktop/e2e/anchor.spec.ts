@@ -2100,6 +2100,8 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await activity.getByRole('button',{name:'Dismiss',exact:true}).click();
     await expect(activity).toHaveCount(0);
     await nav(page,'Explore').click();
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    await inspectButton(page,model.name).click();
     await expect(inspector.getByRole('alert')).toHaveCount(0);
 
     await inspector.getByRole('button',{name:/^Download · /}).click();
@@ -2137,6 +2139,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await set(page,{hold:false,failDownload:true});
 
     // Hugging Face used to show its own version of this.
+    await toList(page);
     await page.getByRole('button',{name:'Hugging Face',exact:true}).click();
     await page.getByLabel('Paste a Hugging Face link or name').fill('acme/Acme-7B-Instruct-GGUF');
     await page.getByRole('button',{name:'Show versions',exact:true}).click();
@@ -2383,6 +2386,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await file.focus();await page.keyboard.press('Enter');
     await expect(inspector).toContainText('hf.co/acme/Acme-7B-Instruct-GGUF:Q4_K_M');
     await shot(page,'find-hugging-face-keyboard');
+    await toList(page);
 
     await page.getByRole('button',{name:'Ollama library',exact:true}).click();
     await page.getByRole('button',{name:/^fixture-library/}).click();
@@ -2515,7 +2519,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
 
     // The command palette still asks for Compare as a part of Explore.
     await page.getByRole('button',{name:'Search or run a command'}).click();
-    await page.getByRole('textbox',{name:'Command palette search'}).fill('Run a comparison');await page.keyboard.press('Enter');
+    await page.getByRole('textbox',{name:'Command palette search'}).fill('Compare');await page.keyboard.press('Enter');
     await expect(page.getByRole('heading',{level:1})).toHaveText('Compare');
     await expect(page.getByLabel('Prompt',{exact:true})).toHaveValue('Still here');
     await nav(page,'Explore').click();
