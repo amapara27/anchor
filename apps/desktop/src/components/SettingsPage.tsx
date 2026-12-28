@@ -13,22 +13,21 @@ import { Meter } from "./ui/SegmentedBar";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { RefreshIcon } from "./icons";
 
-type Section = "appearance" | "inference" | "hardware" | "privacy";
+type Section = "appearance" | "inference" | "hardware" | "privacy" | "shortcuts";
 
 const SECTIONS: { key: Section; label: string }[] = [
   { key: "appearance", label: "Appearance" },
   { key: "inference", label: "Inference presets" },
   { key: "hardware", label: "Hardware & server" },
   { key: "privacy", label: "Privacy & sharing" },
+  { key: "shortcuts", label: "Shortcuts" },
 ];
-
 
 const SHORTCUTS = [
   { label: "Command palette", keys: "⌘K" },
   { label: "Send message", keys: "↩" },
   { label: "Newline in message", keys: "⇧↩" },
-  { label: "Close dialog / dropdown", keys: "esc" },
-  { label: "Toggle appearance", keys: "titlebar" },
+  { label: "Close a dialog, list or model", keys: "esc" },
 ];
 
 /**
@@ -86,9 +85,7 @@ export function SettingsPage() {
           {section === "inference" && <InferencePanel />}
           {section === "hardware" && <HardwarePanel />}
           {section === "privacy" && <PrivacyPanel />}
-
-          <section className="flex flex-col gap-2.5">
-            <h2 className="text-[15px] font-semibold tracking-tight text-fg">Shortcuts</h2>
+          {section === "shortcuts" && <SectionCard title="Shortcuts">
             <div className="grid grid-cols-2 gap-x-6 gap-y-2">
               {SHORTCUTS.map((k) => (
                 <span key={k.label} className="flex items-center gap-2.5 border-b border-hair py-1.5">
@@ -99,7 +96,7 @@ export function SettingsPage() {
                 </span>
               ))}
             </div>
-          </section>
+          </SectionCard>}
         </div>
       </div>
     </>
@@ -240,12 +237,12 @@ function InferencePanel() {
   const temp = preset.temperature;
   const hint =
     temp == null
-      ? "Unset — the model's own default is used."
+      ? "Not set. The model's own default is used."
       : temp <= 0.3
-        ? "Deterministic — best for extraction, review and JSON output."
+        ? "Almost the same answer every time. Best for extraction, review and JSON output."
         : temp >= 1.0
-          ? "Loose — more variety, more drift."
-          : "Balanced — the default for general conversation.";
+          ? "More variety, and more drift."
+          : "Balanced. The default for general conversation.";
 
   return (
     <SectionCard
@@ -387,7 +384,7 @@ function InferencePanel() {
       </div>
 
       <p className="rounded-[9px] border border-hair bg-inset px-3 py-2.5 text-[11.5px] leading-[1.5] text-fg-subtle">
-        A context larger than the model supports is clamped by Ollama, not by Anchor — the residency readout
+        A context larger than the model supports is reduced by Ollama, not by Anchor. The loaded button in the title bar
         shows what actually loaded. “Intended model” is a label; it doesn’t restrict where the preset can be used.
       </p>
 

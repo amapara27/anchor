@@ -178,7 +178,7 @@ export function ChatMessage({
                     label="Regenerate"
                     Icon={RefreshIcon}
                     onClick={onRegenerate}
-                    title="Ask again — replaces this answer"
+                    title="Ask again and replace this answer"
                   />
                 )}
                 <Action label={copied ? "Copied" : "Copy"} Icon={CopyIcon} onClick={copy} />

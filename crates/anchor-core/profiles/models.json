@@ -54,7 +54,7 @@
     "context_tokens": 131072,
     "quant": "Q4_K_M",
     "download_gb": 1.8807,
-    "blurb": "Compact and fast — a good default on memory-constrained machines.",
+    "blurb": "Compact and fast. A good default on memory-constrained machines.",
     "use_cases": [
       "Low memory",
       "Fast chat",

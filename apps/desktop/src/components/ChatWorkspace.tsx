@@ -204,7 +204,7 @@ export function ChatWorkspace({ busyWith }: {
       <ConfirmDialog
         open={pendingSwap != null}
         title="This model probably won't fit"
-        body="Loading it now would likely push this Mac into heavy swap — expect slow, stuttering responses. Continue anyway?"
+        body="Loading it now would likely push this Mac into heavy swap, so expect slow, stuttering responses. Continue anyway?"
         confirmLabel="Continue"
         onConfirm={() => {
           warnedConvos.current.add(activeId ?? "__new__");
@@ -438,7 +438,7 @@ function Composer({
             type="button"
             onClick={onStop}
             aria-label="Stop generating"
-            title="Stop generating — keeps what's been written"
+            title="Stop generating and keep what's been written"
             className="flex size-[30px] shrink-0 cursor-pointer items-center justify-center rounded-control border border-hair2 bg-inset text-fg transition-colors duration-150 ease-out hover:border-danger hover:text-danger"
           >
             <StopIcon className="size-3" />

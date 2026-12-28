@@ -238,7 +238,7 @@ export function StoragePage() {
             </dl>
           ) : (
             <p className="text-[13px] text-fg-muted">
-              {scanning ? "Scanning…" : "No Ollama model store found yet — pull a model first."}
+              {scanning ? "Scanning…" : "No Ollama model store found yet. Download a model first."}
             </p>
           )}
         </section>

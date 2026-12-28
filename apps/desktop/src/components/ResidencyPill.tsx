@@ -129,7 +129,7 @@ export function ResidencyPill({ local, onOpenModel }: {
 
           {!empty && <p className="px-2 pb-1 pt-1.5 text-[10.5px] leading-[1.45] text-fg-subtle">
             Sizes are what Ollama reports as GPU-resident; a model split across CPU and GPU uses more than
-            this. Weights are evicted on their own after a few idle minutes — unloading frees them now.
+            this. Weights are evicted on their own after a few idle minutes. Unloading frees them now.
           </p>}
         </div>
       )}

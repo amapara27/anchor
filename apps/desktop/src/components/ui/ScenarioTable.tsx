@@ -64,7 +64,7 @@ export function ScenarioTable({ rows }: { rows: ScenarioRow[] }) {
               <span role="cell" title={row?.run && row.run.prefill_tps_median == null ? "Usable input, cache or timing counters are unavailable for one or more repeats" : undefined} className={cell + " data text-right text-[12px] text-fg-muted"}>
                 {row?.run?.prefill_tps_median != null ? row.run.prefill_tps_median.toFixed(0) : row?.run ? "N/A" : "—"}
               </span>
-              <span role="cell" title={row?.run && tps == null ? "Decode needs at least two generated tokens and a supported timer in every planned repeat" : undefined} className={cell + " data text-right text-[12px] text-fg"}>
+              <span role="cell" title={row?.run && tps == null ? "Decode needs at least 64 generated tokens and a supported timer in every planned repeat" : undefined} className={cell + " data text-right text-[12px] text-fg"}>
                 {tps != null ? tps.toFixed(1) : row?.pending ? "…" : row?.run ? "N/A" : "—"}
               </span>
               <span role="cell" className={cell + " hidden lg:block"}>{tps != null && <Meter fraction={tps / best} height={4} />}</span>

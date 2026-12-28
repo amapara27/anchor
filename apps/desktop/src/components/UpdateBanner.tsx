@@ -63,7 +63,7 @@ export function UpdateBanner() {
             <span className="text-fg-muted">needs macOS {needsMacos} or later.</span>
           </>
         ) : phase.kind === "failed" ? (
-          <span className="text-fg-muted">Update failed — {phase.message}</span>
+          <span className="text-fg-muted">Update failed: {phase.message}</span>
         ) : (
           <>
             <span className="font-medium">Anchor {update.version}</span>{" "}

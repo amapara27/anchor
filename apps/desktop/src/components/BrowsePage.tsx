@@ -304,7 +304,7 @@ function TagFit({
     return (
       <span
         className="flex min-w-0 items-center gap-1.5 text-[11px]"
-        title={`Computed from this model's architecture — ${modality}`}
+        title={`Computed from this model's architecture. ${modality}`}
       >
         {dot}
         <span className={`truncate font-medium ${fit.tone}`}>{fit.label}</span>
@@ -323,7 +323,7 @@ function TagFit({
       title={
         resolving
           ? "Reading the model's header…"
-          : `Estimated from parameter count. Click to read this model's real architecture (~1 MB, not the weights) — ${modality}`
+          : `Estimated from parameter count. Click to read this model's real architecture (~1 MB, not the weights). ${modality}`
       }
       className="flex min-w-0 cursor-pointer items-center gap-1.5 text-left text-[11px] transition-opacity duration-150 ease-out hover:opacity-80 disabled:cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
     >
@@ -375,9 +375,9 @@ function BrowseRow({ entry, onOpen }: { entry: LibraryEntry; onOpen: () => void 
 
       <span className="flex shrink-0 items-center gap-3">
         <span className="flex flex-col items-end gap-0.5">
-          <span className="data text-[11.5px] text-fg-muted">{formatPulls(entry.pulls)} pulls</span>
+          <span className="data text-[11.5px] text-fg-muted">{formatPulls(entry.pulls)} {entry.pulls === 1 ? "pull" : "pulls"}</span>
           <span className="data text-[10.5px] text-fg-subtle">
-            {entry.tag_count} tags · {entry.updated}
+            {entry.tag_count} {entry.tag_count === 1 ? "tag" : "tags"} · {entry.updated}
           </span>
         </span>
         <ChevronDownIcon className="size-3.5 -rotate-90 text-fg-subtle" />
@@ -558,7 +558,7 @@ function TagPickerDialog({
             ref={(el) => el?.setAttribute("autofocus", "")}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
-            placeholder={`Filter ${entry.tag_count} tags…`}
+            placeholder={`Filter ${entry.tag_count} ${entry.tag_count === 1 ? "tag" : "tags"}…`}
             aria-label="Filter tags"
             className="min-w-0 flex-1 bg-transparent text-[12.5px] text-fg placeholder:text-fg-subtle focus:outline-none"
           />
@@ -568,7 +568,7 @@ function TagPickerDialog({
           {loadingTags && !tags && <p className="px-5 py-6 text-center text-[11.5px] text-fg-subtle">Loading tags…</p>}
           {!loadingTags && !tags && (
             <p className="px-5 py-6 text-center text-[11.5px] text-fg-subtle">
-              Couldn’t load tags — close and reopen to retry.
+              Couldn’t load tags. Close and reopen to try again.
             </p>
           )}
           {tags?.length === 0 && (

@@ -405,7 +405,7 @@ function RunSetupCard({
       <SegToggle value={repeatsMode} onChange={setRepeatsMode} disabled={locked}
         options={[{key:"fast",label:"Fast"},{key:"thorough",label:"Thorough"}]} />
     </div>
-    <div className="justify-self-end">{mlx.download ? <GhostButton onClick={() => void mlx.cancel()} disabled={mlx.cancelling} tone="danger">{mlx.cancelling ? "Cancelling…" : "Cancel download"}</GhostButton> : ollamaDownloading ? <GhostButton tone="danger" onClick={onCancelDownload}>Cancel download</GhostButton> : running ? <GhostButton onClick={onStop} disabled={stopping} tone="danger" title="Stop the suite — keeps the scenarios already measured"><StopIcon className="size-3.5" />{stopping ? "Stopping…" : "Stop"}</GhostButton> : runtime === "ollama" && modelId && !ollamaReady ?
+    <div className="justify-self-end">{mlx.download ? <GhostButton onClick={() => void mlx.cancel()} disabled={mlx.cancelling} tone="danger">{mlx.cancelling ? "Cancelling…" : "Cancel download"}</GhostButton> : ollamaDownloading ? <GhostButton tone="danger" onClick={onCancelDownload}>Cancel download</GhostButton> : running ? <GhostButton onClick={onStop} disabled={stopping} tone="danger" title="Stop the suite and keep the scenarios already measured"><StopIcon className="size-3.5" />{stopping ? "Stopping…" : "Stop"}</GhostButton> : runtime === "ollama" && modelId && !ollamaReady ?
       <PrimaryButton onClick={onDownload} disabled={locked}><DownloadIcon className="size-3.5" />Download model</PrimaryButton> : runtime === "mlx" && mlx.curated && !modelId ?
       <PrimaryButton onClick={() => void mlx.start()} disabled={locked || mlx.loading}><DownloadIcon className="size-3.5" />Download model</PrimaryButton> :
       <PrimaryButton onClick={onRun} disabled={!modelId || locked}><PlayIcon className="size-3.5" />Run suite</PrimaryButton>}</div>
@@ -616,7 +616,7 @@ function ShareCardModal({
           </GhostButton>
         </div>
         <p className="text-[11px] leading-[1.5] text-fg-subtle">
-          X doesn't accept an attached image via link — download the card first, then drag it into the post.
+          X doesn't accept an attached image via link. Download the card first, then drag it into the post.
         </p>
       </div>
     </Dialog>

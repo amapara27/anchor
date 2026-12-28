@@ -64,9 +64,10 @@
   --accent-soft: rgb(154 115 23 / 0.13);
   --accent-line: rgb(154 115 23 / 0.4);
 
-  --ok: #3e7f5c;
-  --warn: #8a6a22;
-  --danger: #a8544f;
+  /* At least 4.5:1 as text on every light surface, a selected row included. */
+  --ok: #377051;
+  --warn: #7e611f;
+  --danger: #9c4e49;
 
   --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%236c6558' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E");
 }

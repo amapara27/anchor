@@ -16,7 +16,7 @@ export const QUANTS: QuantMeta[] = [
     id: "Q4_K_M",
     bpw: 4.8,
     qualityLabel: "balanced",
-    qualityNote: "The default — best size-to-quality tradeoff.",
+    qualityNote: "The default, with the best size-to-quality tradeoff.",
   },
   {
     id: "Q5_K_M",

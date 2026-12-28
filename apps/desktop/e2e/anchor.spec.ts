@@ -450,8 +450,8 @@ for (const [width,height,theme] of [[1440,900,'dark'],[1000,700,'light'],[800,60
     await page.setViewportSize({width,height});
     await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
     await boot(page);
-    const palette=await page.evaluate(()=>{const css=getComputedStyle(document.documentElement);return {canvas:css.getPropertyValue('--canvas').trim(),accent:css.getPropertyValue('--accent').trim()};});
-    expect(palette).toEqual(theme==='dark'?{canvas:'#0a0a0b',accent:'#7a67de'}:{canvas:'#f7f4ed',accent:'#9a7317'});
+    const palette=await page.evaluate(()=>{const css=getComputedStyle(document.documentElement);return Object.fromEntries(['canvas','accent','ok','warn','danger'].map(name=>[name,css.getPropertyValue('--'+name).trim()]));});
+    expect(palette).toEqual(theme==='dark'?{canvas:'#0a0a0b',accent:'#7a67de',ok:'#6bb58c',warn:'#d2ae74',danger:'#de9494'}:{canvas:'#f7f4ed',accent:'#9a7317',ok:'#377051',warn:'#7e611f',danger:'#9c4e49'});
     const capture=async(name:string)=>{
       const main=page.locator('main:visible');
       expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -902,7 +902,7 @@ test('an update needing a newer macOS is announced but never installed',async({p
 
 test('update failure offers retry and restart occurs only after successful installation response',async({page})=>{
   await boot(page,{availableUpdate:true});await page.getByRole('button',{name:'Update and restart',exact:true}).click();
-  await expect(page.getByText('Update failed — fixture package download failed',{exact:true})).toBeVisible();
+  await expect(page.getByText('Update failed: fixture package download failed',{exact:true})).toBeVisible();
   expect(await page.evaluate(()=>(window as any).__e2e.calls.some((c:any)=>c.cmd==='restart_app'))).toBe(false);
   await page.evaluate(()=>(window as any).__e2e.updateFail=false);await page.getByRole('button',{name:'Retry',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='restart_app').length)).toBe(1);
@@ -2406,5 +2406,54 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     for(const name of ['Tool calls','Long prompts','Early rules']) await expect(inspector.getByRole('region',{name})).toHaveCount(0);
     await expect(inspector).not.toContainText('Decode speed');
     await page.screenshot({path:test.info().outputPath('embedding-inspector-'+width+'-'+theme+'.png')});
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('one of a thing is singular and Settings lists the shortcuts once at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page);
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    await page.getByRole('button',{name:'Ollama library',exact:true}).click();
+    const card=page.getByRole('button').filter({hasText:'fixture-library'});
+    await expect(card).toContainText('1 pull');await expect(card).toContainText('1 tag ');
+    await expect(card).not.toContainText(/1 (pulls|tags)/);
+    await card.click();
+    await expect(page.getByPlaceholder('Filter 1 tag…')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await nav(page,'Settings').click();
+    const shortcuts=page.getByRole('heading',{name:'Shortcuts',exact:true});
+    for(const name of ['Appearance','Inference presets','Hardware & server','Privacy & sharing']){
+      await page.getByRole('button',{name,exact:true}).click();await expect(shortcuts).toHaveCount(0);
+      expect(await page.locator('main:visible').innerText()).not.toMatch(/\S — \S/);
+    }
+    await page.getByRole('button',{name:'Shortcuts',exact:true}).click();
+    await expect(shortcuts).toBeVisible();
+    await expect(page.locator('main:visible')).not.toContainText('titlebar');
+    await page.screenshot({path:test.info().outputPath('shortcuts-'+width+'-'+theme+'.png')});
+  });
+}
+
+for (const theme of ['light','dark'] as const) {
+  test('status colours are readable as small text on every '+theme+' surface',async({page})=>{
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page);
+    const ratios=await page.evaluate(()=>{
+      const context=document.createElement('canvas').getContext('2d',{willReadFrequently:true})!;
+      const css=getComputedStyle(document.documentElement);
+      // Paints the layers in order, so see-through ones are mixed the way the screen mixes them.
+      const light=(...layers:string[])=>{
+        for(const layer of layers){context.fillStyle=css.getPropertyValue('--'+layer).trim();context.fillRect(0,0,1,1);}
+        const [r,g,b]=[...context.getImageData(0,0,1,1).data].map(v=>v/255).map(v=>v<=0.03928?v/12.92:((v+0.055)/1.055)**2.4);
+        return 0.2126*r+0.7152*g+0.0722*b;
+      };
+      const surfaces=[['canvas'],['chrome'],['surface'],['raised'],['canvas','inset'],['canvas','accent-soft']];
+      return ['ok','warn','danger'].flatMap(ink=>surfaces.map(on=>{
+        const [a,b]=[light(ink),light(...on)].sort((x,y)=>y-x);
+        return {pair:ink+' on '+on.join(' + '),ratio:(a+0.05)/(b+0.05)};
+      }));
+    });
+    expect(ratios.filter(r=>r.ratio<4.5)).toEqual([]);
   });
 }
