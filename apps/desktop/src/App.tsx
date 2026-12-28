@@ -19,6 +19,7 @@ import { UpdateBanner } from "./components/UpdateBanner";
 import { ChatIcon, CompareIcon, LayersIcon, SettingsIcon, StorageIcon, ZapIcon } from "./components/icons";
 import { useHardwareProfile } from "./lib/useHardwareProfile";
 import { formatBytes } from "./lib/format";
+import { layerOpen } from "./lib/layerOpen";
 import { useQuickMeasure } from "./lib/useQuickMeasure";
 import { useRuleCheck, useToolCheck } from "./lib/useToolCheck";
 import { usePromptWait } from "./lib/usePromptWait";
@@ -29,6 +30,16 @@ import { TRIAL_PRESET } from "./lib/usePresets";
 export default function App() {
   return <ModelsProvider><ChatProvider><Workspace /></ChatProvider></ModelsProvider>;
 }
+
+/** Sidebar order, which ⌘1 to ⌘6 follow. */
+const TOOLS = [
+  {id: "models", sub: "installed", label: "Explore", icon: LayersIcon},
+  {id: "benchmarks", label: "Benchmark", icon: ZapIcon},
+  {id: "chat", label: "Try", icon: ChatIcon},
+  {id: "compare", label: "Compare", icon: CompareIcon},
+  {id: "storage", label: "Storage", icon: StorageIcon},
+  {id: "settings", label: "Settings", icon: SettingsIcon},
+] as const;
 
 function Workspace() {
   const [tab, setTab] = useState<Tab>("models");
@@ -64,14 +75,28 @@ function Workspace() {
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        // Leaving a page while its dialog is open would block the whole window.
-        e.preventDefault(); setPaletteOpen(o => !o && !document.querySelector("dialog[open]"));
-      }
+      // ⌘ alone: Ctrl, Option and Shift combinations stay with the text field.
+      if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;
+      const letter = e.key.toLowerCase(), digit = Number(/^Digit([1-6])$/.exec(e.code)?.[1]);
+      if (layerOpen() && !(paletteOpen && letter === "k")) return;
+      if (letter === "k") setPaletteOpen(o => !o);
+      else if (letter === ",") navigate("settings");
+      else if (digit) { const tool = TOOLS[digit - 1]; navigate(tool.id, "sub" in tool ? tool.sub : undefined); }
+      else if (letter === "n") {
+        flushSync(() => navigate("chat"));
+        // The button keeps its own rules: off without a model or while a reply is written.
+        document.querySelector<HTMLElement>("[data-new-chat]")?.click();
+        document.querySelector<HTMLElement>('textarea[aria-label="Message"]')?.focus();
+      } else if (letter === "f") {
+        const search = Array.from(document.querySelectorAll<HTMLInputElement>('main input:is([aria-label^="Search"], [aria-label^="Filter"])')).find(i => i.offsetParent);
+        if (!search) return;
+        search.focus(); search.select();
+      } else return;
+      e.preventDefault();
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, []);
+  }, [paletteOpen]);
   const tryModel = async (id: string, context: number) => {
     const presets = await invoke<Preset[]>("list_presets");
     const defaults = presets.find(p=>p.id === "default");
@@ -91,14 +116,7 @@ function Workspace() {
     <UpdateBanner />
     <div className="flex min-h-0 flex-1">
     <nav aria-label="Tools" className="tool-sidebar" data-collapsed={collapsed}>
-      {([
-        {id: "models", sub: "installed", label: "Explore", icon: LayersIcon},
-        {id: "benchmarks", label: "Benchmark", icon: ZapIcon},
-        {id: "chat", label: "Try", icon: ChatIcon},
-        {id: "compare", label: "Compare", icon: CompareIcon},
-        {id: "storage", label: "Storage", icon: StorageIcon},
-        {id: "settings", label: "Settings", icon: SettingsIcon},
-      ] as const).map(item => {
+      {TOOLS.map(item => {
         const sub = "sub" in item ? item.sub : undefined;
         return <button key={item.label} aria-label={item.label} title={item.label} onClick={() => navigate(item.id, sub)} aria-current={tab === item.id ? "page" : undefined} className="tool-nav-item">
           <item.icon className="size-[18px] shrink-0" /><span className="tool-nav-label">{item.label}</span>

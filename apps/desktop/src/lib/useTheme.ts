@@ -11,9 +11,9 @@ const DARK_QUERY = "(prefers-color-scheme: dark)";
 function readPref(): ThemePref {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return raw === "dark" || raw === "light" || raw === "system" ? raw : "dark";
+    return raw === "dark" || raw === "light" || raw === "system" ? raw : "system";
   } catch {
-    return "dark";
+    return "system";
   }
 }
 

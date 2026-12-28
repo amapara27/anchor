@@ -2514,3 +2514,88 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     expect(await visible.innerText()).not.toMatch(old);
   });
 }
+
+test('a new install follows the system theme and a saved choice stays',async({page})=>{
+  const theme=()=>page.evaluate(()=>document.documentElement.dataset.theme);
+  await page.emulateMedia({colorScheme:'light'});await boot(page);
+  expect(await theme()).toBe('light');
+  await page.emulateMedia({colorScheme:'dark'});
+  await expect.poll(theme).toBe('dark');
+  expect(await page.evaluate(()=>localStorage.getItem('anchor.theme')),'following the system saves nothing').toBeNull();
+  await page.evaluate(()=>localStorage.setItem('anchor.theme','dark'));
+  await page.emulateMedia({colorScheme:'light'});await page.reload();
+  await expect(page.getByRole('heading',{name:'Explore',exact:true})).toBeVisible();
+  expect(await theme()).toBe('dark');
+});
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('Mac shortcuts open pages, the search and a new chat, but not behind a dialog, at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page);
+    const title=page.getByRole('heading',{level:1}),press=(key:string)=>page.keyboard.press(key);
+    for(const [i,name] of ['Explore','Benchmark','Try','Compare','Storage','Settings'].entries()){await press('Meta+'+(i+1));await expect(title).toHaveText(name);}
+    await press('Meta+1');await press('Meta+f');
+    await expect(page.getByRole('textbox',{name:'Search installed models'})).toBeFocused();
+    await page.getByRole('tab',{name:'Find',exact:true}).click();await press('Meta+f');
+    await expect(page.getByRole('textbox',{name:'Filter suggested models'})).toBeFocused();
+    await press('Meta+,');await expect(title).toHaveText('Settings');
+
+    await press('Meta+n');await expect(title).toHaveText('Try');
+    const message=page.getByRole('textbox',{name:'Message',exact:true});
+    await expect(message).toBeFocused();
+    await selectModel(page,'Chat model',catalog[0].name);
+    const chats=()=>page.evaluate(()=>(window as any).__e2e.conversations.length);
+    await message.fill('First question');await press('Enter');
+    await expect(page.getByText('A useful local answer.',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'New chat',exact:true})).toBeEnabled();
+    const before=await chats();
+    await press('Meta+n');await expect.poll(chats).toBe(before+1);
+    await expect(page.getByText('A useful local answer.',{exact:true})).toHaveCount(0);
+
+    // Text editing keeps its own keys: Ctrl+K cuts to the end of the line on a Mac.
+    await message.fill('Keep this draft');
+    for(const key of ['Control+k','Control+n','Control+f','Meta+Alt+1','Meta+Shift+n']) await press(key);
+    await expect(page.getByRole('dialog')).toHaveCount(0);await expect(title).toHaveText('Try');
+    expect(await chats()).toBe(before+1);
+
+    // While a dialog or a menu is open, only the palette's own key does anything.
+    const blocked=async()=>{for(const key of ['Meta+1','Meta+,','Meta+n','Meta+f']) await press(key);};
+    await press('Meta+k');
+    const palette=page.getByRole('textbox',{name:'Command palette search'});
+    await expect(palette).toBeFocused();await blocked();
+    await expect(palette).toBeFocused();await expect(page.locator('main:visible h1')).toHaveText('Try');
+    await press('Meta+k');await expect(palette).toHaveCount(0);
+    await page.getByRole('combobox',{name:'Inference preset'}).click();await blocked();
+    await expect(page.getByRole('listbox')).toBeVisible();await expect(page.locator('main:visible h1')).toHaveText('Try');
+    await press('Escape');
+    await press('Meta+1');await page.getByRole('tab',{name:'Installed',exact:true}).click();
+    await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
+    await page.getByRole('button',{name:'Remove model',exact:true}).click();
+    await expect(page.getByRole('alertdialog')).toBeVisible();await blocked();await press('Meta+k');
+    await expect(page.getByRole('alertdialog')).toBeVisible();await expect(palette).toHaveCount(0);
+    await expect(page.locator('main:visible h1')).toHaveText('Explore');
+    expect(await chats()).toBe(before+1);
+    await page.getByRole('alertdialog').getByRole('button',{name:'Cancel',exact:true}).click();
+
+    await press('Meta+6');await page.getByRole('button',{name:'Shortcuts',exact:true}).click();
+    for(const keys of ['⌘K','⌘1 to ⌘6','⌘,','⌘F','⌘N','⌘+ ⌘−','⌘0']) await expect(page.locator('main:visible kbd').filter({hasText:keys}).first()).toBeVisible();
+    await page.screenshot({path:test.info().outputPath('shortcut-list-'+width+'-'+theme+'.png')});
+  });
+}
+
+test('text zoom is on with one permission, and 200% still tells two sizes of a model apart',async({page})=>{
+  const read=(file:string)=>JSON.parse(fs.readFileSync(new URL(file,import.meta.url),'utf8'));
+  for(const file of ['../src-tauri/tauri.conf.json','./tauri.native.json']) expect(read(file).app.windows[0].zoomHotkeysEnabled,file).toBe(true);
+  expect(read('../src-tauri/capabilities/default.json').permissions.filter((p:string)=>p.startsWith('core:webview'))).toEqual(['core:webview:allow-set-webview-zoom']);
+  // 200% in the 1280x800 window leaves the page 640x400 to draw in.
+  await page.setViewportSize({width:640,height:400});
+  await boot(page,{installed:[{},{},{id:catalog[2].id,name:catalog[2].name}]});
+  for(const m of catalog){
+    const items=await drawn(page.getByRole('button',{name:'Inspect '+m.name,exact:true}));
+    expect(collisions(items),m.id).toEqual([]);
+    expect(items.find(i=>i.text===m.id),m.id).toMatchObject({clipped:false,lines:1});
+  }
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.screenshot({path:test.info().outputPath('zoom-200-explore.png')});
+});

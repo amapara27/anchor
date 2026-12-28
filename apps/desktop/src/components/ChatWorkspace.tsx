@@ -309,7 +309,7 @@ function ThreadHeader({
           <Meter fraction={contextTokens / contextLimit} color="var(--accent-text)" className="w-24" />
         </div>
       )}
-      <button type="button" onClick={onNewTrial} disabled={!model || pickerDisabled} className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-hair px-3 text-[13px] text-fg transition-colors hover:border-hair2 hover:bg-inset focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-40"><PlusIcon className="size-3.5 text-fg-muted" />New chat</button>
+      <button type="button" data-new-chat onClick={onNewTrial} disabled={!model || pickerDisabled} className="flex h-8 shrink-0 items-center gap-2 rounded-lg border border-hair px-3 text-[13px] text-fg transition-colors hover:border-hair2 hover:bg-inset focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-40"><PlusIcon className="size-3.5 text-fg-muted" />New chat</button>
     </div>
   );
 }

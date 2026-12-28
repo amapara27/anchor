@@ -390,6 +390,9 @@
   .titlebar-residency, .titlebar-server-version { display: none; }
   .model-table { overflow-x: auto; }
   .model-columns { min-width: 560px; }
+  /* Also what 200% text zoom looks like: the tag is what tells 1B from 3B. */
+  .model-name { flex-direction: column; align-items: flex-start; gap: 0; }
+  .model-name > * { max-width: 100%; }
   .settings-layout { grid-template-columns: minmax(0, 1fr); }
 }
 /* The two check columns appear only when the table itself has room for them. */

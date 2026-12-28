@@ -25,6 +25,12 @@ const SECTIONS: { key: Section; label: string }[] = [
 
 const SHORTCUTS = [
   { label: "Command palette", keys: "⌘K" },
+  { label: "Open a page, in sidebar order", keys: "⌘1 to ⌘6" },
+  { label: "Settings", keys: "⌘," },
+  { label: "Search on this page", keys: "⌘F" },
+  { label: "New chat", keys: "⌘N" },
+  { label: "Larger or smaller text", keys: "⌘+ ⌘−" },
+  { label: "Normal text size", keys: "⌘0" },
   { label: "Send message", keys: "↩" },
   { label: "Newline in message", keys: "⇧↩" },
   { label: "Close a dialog, list or model", keys: "esc" },

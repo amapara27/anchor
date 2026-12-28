@@ -5,6 +5,7 @@ import { useHardwareProfile } from "../lib/useHardwareProfile";
 import { formatBytes, formatContext } from "../lib/format";
 import { canChat, NO_TEXT } from "../lib/catalog";
 import { hardwareHint } from "../lib/hint";
+import { layerOpen } from "../lib/layerOpen";
 import { fitsUpTo } from "../lib/fitsUpTo";
 import { PICKS, type Use } from "../lib/picks";
 import { DEFAULT_CONTEXT } from "../lib/fit";
@@ -76,7 +77,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !inspectorRef.current?.offsetParent) return;
       // Capture runs before an open layer handles Escape, so it is still in the page to yield to.
-      if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="listbox"]')) return;
+      if (layerOpen()) return;
       closeInspector();
     };
     window.addEventListener("keydown", onKey, true);
@@ -169,7 +170,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
           {rows.map(m => {const hint=hintFor(m); const tps=canChat(m) ? hint.tps : null; const stale=staleFor(m); const check=checks[m.id]?.tool_check; const wait=checks[m.id]?.prompt_wait; const waitMs=waitFor(m); const oldCheck=staleVersion(check?.ollama_version); const oldWait=staleVersion(wait?.ollama_version);
             const unchecked=(outdated: boolean | undefined) => !canChat(m) ? NO_TEXT : outdated ? OUTDATED : "Not checked yet";
             const cell=(name: string) => `model-${name}-${m.id}`; return <button key={m.id} aria-label={"Inspect " + m.name} aria-describedby={["size","fit","speed","tools","wait"].map(cell).join(" ")} aria-pressed={active?.id === m.id} onClick={() => select(m.id)} className="model-columns model-row">
-            <span className="flex min-w-0 items-baseline gap-2.5"><span className="truncate text-[13px] font-medium">{m.name}</span>{m.id !== m.name && <span className="data truncate text-[11px] text-fg-subtle">{m.id}</span>}</span>
+            <span className="model-name flex min-w-0 items-baseline gap-2.5"><span className="truncate text-[13px] font-medium">{m.name}</span>{m.id !== m.name && <span className="data truncate text-[11px] text-fg-subtle">{m.id}</span>}</span>
             <span id={cell("size")} className="data text-[12px] text-fg-muted">{formatBytes(m.size_bytes)}</span><span className="data text-[12px] text-fg-muted">{m.spec.quant}</span>
             <span id={cell("fit")} title={fitsUpTo(m, profile) ?? undefined} className={"flex items-center gap-1.5 text-[12px] " + hint.tone}><span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden />{hint.label}</span>
             <span id={cell("speed")} className="flex items-baseline gap-1.5 whitespace-nowrap text-fg-muted" title={!canChat(m) ? NO_TEXT : tps ? (tps.source === "measured" ? stale ? staleNote(stale) : "Measured on this Mac" : "Estimated") : "Speed unknown"}><span className="data text-[12px] text-fg">{tps ? hint.tpsLabel : "—"}</span><span className={"text-[11px] " + (stale ? "text-warn" : "text-fg-subtle")}>{tps ? tps.source === "measured" ? stale ? "stale" : "measured" : "est." : ""}</span></span>
