@@ -71,7 +71,7 @@ export function SettingsPage() {
                 aria-current={active ? "true" : undefined}
                 className={[
                   "flex h-8 cursor-pointer items-center rounded-lg px-2.5 text-left text-[13px]",
-                  "transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-line",
+                  "transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-focus",
                   active ? "bg-raised text-fg" : "text-fg-muted hover:bg-inset hover:text-fg",
                 ].join(" ")}
               >
@@ -163,7 +163,7 @@ function AppearancePanel() {
               className={[
                 "flex cursor-pointer flex-col gap-2.5 rounded-card border bg-inset p-2.5 text-left",
                 "transition-colors duration-150 hover:border-hair2",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-line",
+                "focus:outline-none focus-visible:ring-2 focus-visible:ring-focus",
                 active ? "border-fg" : "border-hair",
               ].join(" ")}
             >
@@ -291,7 +291,7 @@ function InferencePanel() {
           <input
             value={preset.name}
             onChange={(e) => edit({ name: e.target.value })}
-            className="h-8 rounded-[var(--radius-control)] border border-hair bg-surface px-3 text-[12.5px] text-fg focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/25"
+            className="h-8 rounded-[var(--radius-control)] border border-hair bg-surface px-3 text-[12.5px] text-fg focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-focus"
           />
         </label>
       )}
@@ -303,7 +303,7 @@ function InferencePanel() {
           onChange={(e) => edit({ system: e.target.value === "" ? null : e.target.value })}
           rows={3}
           placeholder="e.g. You are a terse assistant. Answer in at most three sentences."
-          className="scrollbar-slim resize-y rounded-[9px] border border-hair bg-surface px-3 py-2 text-[12.5px] leading-[1.6] text-fg placeholder:text-fg-subtle focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/25"
+          className="scrollbar-slim resize-y rounded-[9px] border border-hair bg-surface px-3 py-2 text-[12.5px] leading-[1.6] text-fg placeholder:text-fg-subtle focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-focus"
         />
         <span className="text-[11.5px] text-fg-subtle">
           Sent as a system turn ahead of the history. It isn't stored in the conversation.
@@ -320,7 +320,7 @@ function InferencePanel() {
             <button
               type="button"
               onClick={() => edit({ temperature: null })}
-              className="cursor-pointer text-[11px] text-fg-subtle underline-offset-2 hover:text-fg hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+              className="cursor-pointer text-[11px] text-fg-subtle underline-offset-2 hover:text-fg hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               clear
             </button>
@@ -438,7 +438,7 @@ function Stepper({ children, onClick, label }: { children: React.ReactNode; onCl
       type="button"
       onClick={onClick}
       aria-label={label}
-      className="flex size-[26px] cursor-pointer items-center justify-center rounded-[7px] border border-hair text-fg-muted transition-colors duration-150 ease-out hover:border-hair2 hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 active:scale-95"
+      className="flex size-[26px] cursor-pointer items-center justify-center rounded-[7px] border border-hair text-fg-muted transition-colors duration-150 ease-out hover:border-hair2 hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus active:scale-95"
     >
       {children}
     </button>

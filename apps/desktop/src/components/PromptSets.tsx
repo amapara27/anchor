@@ -7,7 +7,7 @@ import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { FEWEST_CLEAR } from "./JudgedSet";
 
 const MAX_PROMPTS = 20;
-const FIELD = "w-full rounded-lg border border-hair bg-inset px-3 py-2 text-[13px] text-fg transition-colors placeholder:text-fg-subtle hover:border-hair2 focus:border-hair2 focus:outline-none focus:ring-2 focus:ring-accent-line";
+const FIELD = "w-full rounded-lg border border-hair bg-inset px-3 py-2 text-[13px] text-fg transition-colors placeholder:text-fg-subtle hover:border-hair2 focus:border-hair2 focus:outline-none focus:ring-2 focus:ring-focus";
 
 /** A person's own prompts, run on the two `picked` models and judged with the names hidden. */
 export function PromptSets({ picked, busy }: { /** Installed models, "" for a missing one. */ picked: string[]; busy: boolean }) {

@@ -47,7 +47,7 @@ export function CodeBlock({
           className={[
             "data ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md border border-hair px-2 py-0.5 text-[10.5px]",
             "transition-colors duration-150 ease-out hover:border-hair2 hover:text-fg",
-            "focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45",
+            "focus:outline-none focus-visible:ring-2 focus-visible:ring-focus",
             copied ? "text-ok" : "text-fg-muted",
           ].join(" ")}
         >

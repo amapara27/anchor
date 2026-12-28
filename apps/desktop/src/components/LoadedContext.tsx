@@ -8,7 +8,7 @@ import { useModels } from "../lib/useModels";
 import { useResidency, type PromptCut } from "../lib/useResidency";
 import { parseStats } from "./ChatMessage";
 
-const link = "cursor-pointer text-accent-text underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45";
+const link = "cursor-pointer text-accent-text underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-focus";
 
 /** The context a loaded model really has, with a warning when it could have more. */
 export function LoadedContext({ running, hardware, onOpenModel }: {

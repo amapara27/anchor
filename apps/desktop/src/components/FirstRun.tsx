@@ -25,7 +25,7 @@ export function FirstRun({ missing, connected, ready, use, onUse, onFind, onTry,
   const steps: [string, ReactNode][] = [
     ["Ollama", <>
       <p className="text-sm text-fg-muted">{missing ? "Ollama is the free app that runs models on your Mac. Install it and open it, and this step finishes by itself." : "Waiting for Ollama to answer. This step finishes by itself."}</p>
-      {missing && <OllamaLink className="flex h-8 items-center self-start rounded-lg bg-fg px-3.5 text-[13px] font-medium text-canvas transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-line focus-visible:ring-offset-2 focus-visible:ring-offset-canvas">Get Ollama</OllamaLink>}
+      {missing && <OllamaLink className="flex h-8 items-center self-start rounded-lg bg-fg px-3.5 text-[13px] font-medium text-canvas transition-opacity hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-canvas">Get Ollama</OllamaLink>}
     </>],
     ["Model", <>
       <h2 className="text-lg font-medium">Choose your first local model</h2>

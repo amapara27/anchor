@@ -58,7 +58,7 @@ export function ConfirmDialog({
           <button
             type="button"
             onClick={onConfirm}
-            className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-danger/30 bg-danger/10 px-3 py-1.5 text-sm font-medium text-danger transition-colors hover:bg-danger/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-danger/40"
+            className="inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-[var(--radius-control)] border border-danger/30 bg-danger/10 px-3 py-1.5 text-sm font-medium text-danger transition-colors hover:bg-danger/15 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             {confirmLabel}
           </button>

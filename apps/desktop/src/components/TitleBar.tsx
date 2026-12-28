@@ -36,7 +36,7 @@ export function TitleBar({ onOpenPalette, onOpenModel, collapsed, onToggleSideba
         type="button"
         onClick={onOpenPalette}
         aria-label="Search or run a command"
-        className="titlebar-search flex h-[30px] w-[240px] cursor-pointer items-center gap-2 rounded-control border border-hair bg-inset px-2.5 text-xs text-fg-muted transition-colors duration-150 ease-out hover:border-hair2 hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-line"
+        className="titlebar-search flex h-[30px] w-[240px] cursor-pointer items-center gap-2 rounded-control border border-hair bg-inset px-2.5 text-xs text-fg-muted transition-colors duration-150 ease-out hover:border-hair2 hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         <SearchIcon className="size-3.5" />
         <span>Search</span>
@@ -65,7 +65,7 @@ export function TitleBar({ onOpenPalette, onOpenModel, collapsed, onToggleSideba
         onClick={toggle}
         title="Toggle appearance"
         aria-label="Toggle appearance"
-        className="flex size-7 cursor-pointer items-center justify-center rounded text-fg-muted transition-colors duration-150 ease-out hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+        className="flex size-7 cursor-pointer items-center justify-center rounded text-fg-muted transition-colors duration-150 ease-out hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         <SunIcon className="size-4" />
         <span className="sr-only">{theme === "dark" ? "Dark" : "Light"}</span>

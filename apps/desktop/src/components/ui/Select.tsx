@@ -207,7 +207,7 @@ export function Select<T extends string = string>({
         className={[
           triggerClass,
           "cursor-pointer text-left text-[12.5px] transition-colors duration-150 ease-out",
-          "hover:border-hair2 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45",
+          "hover:border-hair2 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus",
           "disabled:cursor-not-allowed disabled:opacity-50",
         ].join(" ")}
       >

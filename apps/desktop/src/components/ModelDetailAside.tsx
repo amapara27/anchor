@@ -75,7 +75,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
        installed ? <div className="flex flex-wrap gap-2">
          {canChat(model) && <PrimaryButton disabled={trying} onClick={() => {setTrying(true); void onOpenInChat(fitCtx).finally(()=>setTrying(false));}}>{trying ? "Opening…" : "Try model"}</PrimaryButton>}
          <GhostButton onClick={onBenchmark}>Benchmark</GhostButton>
-         <button type="button" onClick={onRemove} aria-label="Remove model" title="Remove model" className="ml-auto flex size-8 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-inset hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-line"><TrashIcon className="size-4" /></button>
+         <button type="button" onClick={onRemove} aria-label="Remove model" title="Remove model" className="ml-auto flex size-8 items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-inset hover:text-danger focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"><TrashIcon className="size-4" /></button>
        </div> : <PrimaryButton onClick={onDownload}>Download · {formatBytes(model.spec.download_bytes)}</PrimaryButton>}
     </header>
     <section aria-label="Memory fit" className="flex flex-col gap-3 border-t border-hair pt-4">

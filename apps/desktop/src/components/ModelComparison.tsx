@@ -120,7 +120,7 @@ export function ModelComparison({shown, onBusy}: {/** Whether Compare is on scre
             disabled={running}
             rows={3}
             placeholder={`Ask ${picked.length > 2 ? "all three" : "both"} models the same thing…`}
-            className="scrollbar-slim w-full resize-y rounded-lg border border-hair bg-inset px-3 py-2.5 text-[13px] text-fg transition-colors placeholder:text-fg-subtle hover:border-hair2 focus:border-hair2 focus:outline-none focus:ring-2 focus:ring-accent-line disabled:opacity-60"
+            className="scrollbar-slim w-full resize-y rounded-lg border border-hair bg-inset px-3 py-2.5 text-[13px] text-fg transition-colors placeholder:text-fg-subtle hover:border-hair2 focus:border-hair2 focus:outline-none focus:ring-2 focus:ring-focus disabled:opacity-60"
           />
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">

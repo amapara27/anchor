@@ -79,7 +79,7 @@ export function HuggingFacePage({ onSelect, onTry, selectedId }: { onSelect: (mo
 
   return <div className="flex flex-col gap-4">
     <form onSubmit={find} className="flex flex-wrap items-center gap-3">
-      <label className="flex h-8 min-w-[180px] flex-1 items-center gap-2 rounded-control border border-hair bg-inset px-3 transition-colors hover:border-hair2 focus-within:border-hair2 focus-within:ring-2 focus-within:ring-accent-line">
+      <label className="flex h-8 min-w-[180px] flex-1 items-center gap-2 rounded-control border border-hair bg-inset px-3 transition-colors hover:border-hair2 focus-within:border-hair2 focus-within:ring-2 focus-within:ring-focus">
         <SearchIcon className="size-3.5 text-fg-muted" />
         <input aria-label="Paste a Hugging Face link or name" placeholder="Paste a Hugging Face link or name" value={input} onChange={e => setInput(e.target.value)}
           autoCapitalize="off" autoCorrect="off" spellCheck={false} className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-fg-subtle" />

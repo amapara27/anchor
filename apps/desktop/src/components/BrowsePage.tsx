@@ -138,7 +138,7 @@ export function BrowsePage({
       />
 
       <div className="flex flex-wrap items-center gap-2.5">
-        <label className="flex h-8 w-[260px] items-center gap-2 rounded-lg border border-hair bg-surface px-2.5">
+        <label className="flex h-8 w-[260px] items-center gap-2 rounded-lg border border-hair bg-surface px-2.5 focus-within:border-hair2 focus-within:ring-2 focus-within:ring-focus">
           <SearchIcon className="size-3.5 shrink-0 text-fg-subtle" />
           <input
             value={query}
@@ -163,7 +163,7 @@ export function BrowsePage({
                 onClick={() => toggleCap(c)}
                 className={[
                   "flex h-7 cursor-pointer items-center rounded-full border px-3 text-xs transition-colors duration-150 ease-out",
-                  "focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45",
+                  "focus:outline-none focus-visible:ring-2 focus-visible:ring-focus",
                   on
                     ? "border-accent-line bg-accent-soft text-accent-text"
                     : "border-hair text-fg-muted hover:border-hair2 hover:text-fg",
@@ -184,7 +184,7 @@ export function BrowsePage({
               onClick={() => setSort(s.key)}
               className={[
                 "h-7 cursor-pointer rounded-lg px-2.5 text-xs transition-colors duration-150 ease-out",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45",
+                "focus:outline-none focus-visible:ring-2 focus-visible:ring-focus",
                 sort === s.key ? "bg-inset text-fg" : "text-fg-subtle hover:text-fg",
               ].join(" ")}
             >
@@ -324,7 +324,7 @@ function TagFit({
           ? "Reading the model's header…"
           : `Estimated from parameter count. Click to read this model's real architecture (~1 MB, not the weights) — ${modality}`
       }
-      className="flex min-w-0 cursor-pointer items-center gap-1.5 text-left text-[11px] transition-opacity duration-150 ease-out hover:opacity-80 disabled:cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+      className="flex min-w-0 cursor-pointer items-center gap-1.5 text-left text-[11px] transition-opacity duration-150 ease-out hover:opacity-80 disabled:cursor-default focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
     >
       {dot}
       <span className={`truncate font-medium ${fit.tone}`}>
@@ -345,7 +345,7 @@ function BrowseRow({ entry, onOpen }: { entry: LibraryEntry; onOpen: () => void 
     <button
       type="button"
       onClick={onOpen}
-      className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-3 px-4 py-3 text-left transition-colors duration-150 ease-out hover:bg-inset"
+      className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-start gap-3 px-4 py-3 text-left transition-colors duration-150 ease-out hover:bg-inset focus-visible:-outline-offset-2"
     >
       <span className="flex min-w-0 flex-col gap-1">
         <span className="flex flex-wrap items-center gap-2">
@@ -447,7 +447,7 @@ function TagRow({
                 e.stopPropagation();
                 onTry(t.tag);
               }}
-              className="ml-1 cursor-pointer text-accent-text focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+              className="ml-1 cursor-pointer text-accent-text focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               Try
             </button>
@@ -472,7 +472,7 @@ function TagRow({
             e.stopPropagation();
             onPull(t.tag);
           }}
-          className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-hair px-2 py-1 text-[11px] text-fg-muted transition-colors hover:border-hair2 hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+          className="flex cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-hair px-2 py-1 text-[11px] text-fg-muted transition-colors hover:border-hair2 hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
         >
           <DownloadIcon className="size-3" /> Pull
         </button>
@@ -558,13 +558,13 @@ function TagPickerDialog({
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-inset hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+            className="flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md text-fg-subtle transition-colors hover:bg-inset hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
           >
             <XIcon className="size-4" />
           </button>
         </div>
 
-        <label className="flex h-9 shrink-0 items-center gap-2 border-b border-hair px-5">
+        <label className="flex h-9 shrink-0 items-center gap-2 border-b border-hair px-5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-focus">
           <SearchIcon className="size-3.5 shrink-0 text-fg-subtle" />
           <input
             ref={inputRef}

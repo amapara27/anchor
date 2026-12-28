@@ -39,7 +39,7 @@ function Reasoning({ text, live }: { text: string; live: boolean }) {
         type="button"
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
-        className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left transition-colors duration-150 ease-out hover:bg-hair focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+        className="flex w-full cursor-pointer items-center gap-2 px-3 py-2 text-left transition-colors duration-150 ease-out hover:bg-hair focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
       >
         <ChevronRightIcon
           className={`size-3 shrink-0 text-fg-subtle transition-transform duration-200 [transition-timing-function:var(--ease-out)] ${open ? "rotate-90" : ""}`}
@@ -78,7 +78,7 @@ function Action({
       onClick={onClick}
       disabled={disabled}
       title={title}
-      className="flex cursor-pointer items-center gap-1.5 rounded-[7px] border border-transparent px-2.5 py-1 text-[11.5px] text-fg-subtle transition-colors duration-150 ease-out hover:border-hair hover:bg-inset hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45 disabled:pointer-events-none disabled:opacity-40"
+      className="flex cursor-pointer items-center gap-1.5 rounded-[7px] border border-transparent px-2.5 py-1 text-[11.5px] text-fg-subtle transition-colors duration-150 ease-out hover:border-hair hover:bg-inset hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus disabled:pointer-events-none disabled:opacity-40"
     >
       {Icon && <Icon className="size-3" />}
       {label}

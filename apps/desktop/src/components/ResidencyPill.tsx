@@ -58,7 +58,7 @@ export function ResidencyPill({ local, onOpenModel }: {
         title={idle ? "No models loaded in memory" : notice ? "Ollama cut a prompt" : "Models resident in memory (GPU-resident bytes)"}
         className={[
           "flex h-[26px] items-center gap-1.5 rounded-full border border-hair py-[3px] pl-[7px] pr-2.5",
-          "transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45",
+          "transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-focus",
           idle
             ? "cursor-default text-fg-subtle"
             : "cursor-pointer text-fg-muted hover:border-hair2 hover:text-fg",
@@ -85,7 +85,7 @@ export function ResidencyPill({ local, onOpenModel }: {
             <button
               type="button"
               onClick={unloadAll}
-              className="data ml-auto cursor-pointer text-[10.5px] text-fg-subtle underline-offset-2 hover:text-fg hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+              className="data ml-auto cursor-pointer text-[10.5px] text-fg-subtle underline-offset-2 hover:text-fg hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
             >
               unload all
             </button>
@@ -110,7 +110,7 @@ export function ResidencyPill({ local, onOpenModel }: {
               <button
                 type="button"
                 onClick={() => unload(m.name)}
-                className="shrink-0 cursor-pointer rounded-[6px] border border-hair px-2 py-1 text-[10.5px] text-fg-muted transition-colors hover:border-hair2 hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45"
+                className="shrink-0 cursor-pointer rounded-[6px] border border-hair px-2 py-1 text-[10.5px] text-fg-muted transition-colors hover:border-hair2 hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-focus"
               >
                 Unload
               </button>

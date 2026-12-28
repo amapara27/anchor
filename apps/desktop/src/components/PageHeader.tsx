@@ -43,7 +43,7 @@ export function PrimaryButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`flex h-8 cursor-pointer items-center gap-2 rounded-lg bg-fg px-3.5 text-[13px] font-medium text-canvas transition-[opacity,transform] duration-150 ease-out hover:opacity-90 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-line focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-40 ${className}`}
+      className={`flex h-8 cursor-pointer items-center gap-2 rounded-lg bg-fg px-3.5 text-[13px] font-medium text-canvas transition-[opacity,transform] duration-150 ease-out hover:opacity-90 active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-focus focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-40 ${className}`}
     >
       {children}
     </button>
@@ -73,7 +73,7 @@ export function GhostButton({
       title={title}
       className={[
         "flex h-8 cursor-pointer items-center gap-2 rounded-lg border border-hair px-3 text-[13px]",
-        "transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-line",
+        "transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-focus",
         "disabled:pointer-events-none disabled:opacity-40",
         tone === "danger" ? "text-danger hover:border-danger" : "text-fg hover:border-hair2 hover:bg-inset",
         className,

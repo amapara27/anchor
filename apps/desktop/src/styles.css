@@ -33,6 +33,8 @@
   --accent-text: #c4b7fb;
   --accent-soft: rgb(139 123 232 / 0.15);
   --accent-line: rgb(139 123 232 / 0.35);
+  /* Focus rings: 3:1 or more on every surface, which --accent-line doesn't reach. */
+  --focus: var(--accent-text);
 
   --ok: #6bb58c;
   --warn: #d2ae74;
@@ -97,6 +99,7 @@
   --color-accent-text: var(--accent-text);
   --color-accent-soft: var(--accent-soft);
   --color-accent-line: var(--accent-line);
+  --color-focus: var(--focus);
 
   /* Status — desaturated; small dots/icons + text, never filled pills. */
   --color-ok: var(--ok);
@@ -184,7 +187,7 @@
   :root { color-scheme: dark; }
   :root[data-theme="light"] { color-scheme: light; }
   ::selection { background: var(--accent); color: var(--on-accent); }
-  :focus-visible { outline: 2px solid var(--accent-line); outline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
   button:not(:disabled), summary { cursor: pointer; }
 
   /* Form controls inherit the app face rather than the platform's. */
@@ -350,6 +353,8 @@
 .model-table { border: 1px solid var(--hair); border-radius: var(--radius-card); overflow-x: auto; }
 .model-row { width: 100%; min-height: 48px; padding: 10px 16px; text-align: left; border-top: 1px solid var(--hair); transition: background-color 0.12s var(--ease-out); }
 .model-row:hover { background: var(--inset); }
+/* The table clips anything drawn outside the row. */
+.model-row:focus-visible { outline-offset: -2px; }
 .model-row[aria-pressed="true"] { background: var(--accent-soft); }
 .model-table-header { padding: 9px 16px; background: var(--surface); }
 .model-inspector { border-block: 1px solid var(--hair); background: var(--canvas); padding-top: 16px; }

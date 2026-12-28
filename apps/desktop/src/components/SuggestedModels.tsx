@@ -37,7 +37,7 @@ export function SuggestedModels({ onSelect, onTry }: { onSelect: (id: string) =>
   return <div className="flex flex-col gap-4">
     <h2 className="text-[15px] font-semibold tracking-tight">All suggested models</h2>
     <div className="flex flex-wrap items-center gap-3">
-      <label className="flex h-8 min-w-[180px] flex-1 items-center gap-2 rounded-control border border-hair bg-inset px-3 transition-colors hover:border-hair2 focus-within:border-hair2 focus-within:ring-2 focus-within:ring-accent-line">
+      <label className="flex h-8 min-w-[180px] flex-1 items-center gap-2 rounded-control border border-hair bg-inset px-3 transition-colors hover:border-hair2 focus-within:border-hair2 focus-within:ring-2 focus-within:ring-focus">
         <SearchIcon className="size-3.5 text-fg-muted" />
         <input aria-label="Filter suggested models" placeholder="Filter by name, publisher or use case…" value={query} onChange={e => setQuery(e.target.value)}
           className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-fg-subtle" />
