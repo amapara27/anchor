@@ -32,10 +32,12 @@ type Sort = "decode" | "tools" | "wait";
 const waitTitle = (wait: PromptWait) => wait.sizes
   .map(s => `${formatContext(s.num_ctx)}: ${seconds(s.first_ms)} first time, ${seconds(s.next_ms)} next turn`).join("\n");
 
-export function ModelsHub({shown, openModel, initialTab = "installed", onTabChange, onTry, onBenchmark, onCompareBusy}: {
+export function ModelsHub({shown, openModel, initialTab = "installed", visit, onTabChange, onTry, onBenchmark, onCompareBusy}: {
   /** Pages stay mounted when you leave them, so this says whether Explore is on screen. */
   shown: boolean;
   openModel: {id: string; nonce: number} | null; initialTab?: ModelsTab;
+  /** Changes each time another part of the app asks for `initialTab`. */
+  visit: number;
   onCompareBusy?: (busy: boolean) => void;
   onTabChange: (tab: ModelsTab) => void;
   onTry: (id: string, context: number) => Promise<void>; onBenchmark: (id: string) => void;
@@ -83,7 +85,11 @@ export function ModelsHub({shown, openModel, initialTab = "installed", onTabChan
   const [compared, setCompared] = useState(false);
   const [fitsOnly, setFitsOnly] = useState(false);
   const [sort, setSort] = useState<Sort | null>(null);
-  useEffect(() => { setTab(initialTab); if (initialTab === "compare") setCompared(true); if (initialTab === "browse") setFindMode("browse"); }, [initialTab]);
+  useEffect(() => {
+    if (initialTab === "installed" || initialTab === "compare") setTab(initialTab);
+    else { setTab("discover"); setFindMode(initialTab); }
+    if (initialTab === "compare") setCompared(true);
+  }, [visit]);
   useEffect(() => { if (openModel) { setTab("installed"); setSelected(models.find(m => m.id === openModel.id) ?? null); } }, [openModel, models]);
   const installed = models.filter(m => m.status === "installed");
   const [use, setUse] = useState<Use>("chat");

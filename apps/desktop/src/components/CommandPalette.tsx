@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ModelsTab, Tab } from "../types";
 import { useModels } from "../lib/useModels";
-import { formatParams } from "../lib/format";
 import { CornerDownLeftIcon, SearchIcon } from "./icons";
+import { Dialog } from "./ui/Dialog";
 
 interface CommandPaletteProps {
   open: boolean;
@@ -19,45 +19,42 @@ interface Command {
   run: () => void;
 }
 
-// Top-level pages plus the Models hub's sub-views (deep-linked via `sub`).
+// The sidebar's pages under its own labels, with the three Find sources after Explore.
 const PAGES: { tab: Tab; label: string; sub?: ModelsTab }[] = [
-  { tab: "chat", label: "Chat" },
-  { tab: "models", label: "Installed models", sub: "installed" },
-  { tab: "models", label: "Discover models", sub: "discover" },
-  { tab: "models", label: "Browse the Ollama library", sub: "browse" },
-  { tab: "models", label: "Model Comparison", sub: "compare" },
+  { tab: "models", label: "Explore", sub: "installed" },
+  { tab: "models", label: "Find: Suggested", sub: "discover" },
+  { tab: "models", label: "Find: Ollama library", sub: "browse" },
+  { tab: "models", label: "Find: Hugging Face", sub: "huggingface" },
+  { tab: "benchmarks", label: "Benchmark" },
+  { tab: "chat", label: "Try" },
+  { tab: "models", label: "Compare", sub: "compare" },
   { tab: "storage", label: "Storage" },
-  { tab: "benchmarks", label: "Benchmarks" },
   { tab: "settings", label: "Settings" },
 ];
 
-/** ⌘K fuzzy launcher: jump to a model, run a comparison, or open any page. */
+/** ⌘K fuzzy launcher: jump to a model or open any page. */
 export function CommandPalette({ open, onClose, onNavigate, onJumpToModel }: CommandPaletteProps) {
   const { models } = useModels();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
 
   const commands = useMemo<Command[]>(() => {
     const pages: Command[] = PAGES.map((p) => ({
       id: `page:${p.tab}:${p.sub ?? ""}`,
-      label: `Go to ${p.label}`,
+      label: p.label,
       hint: "Page",
       run: () => onNavigate(p.tab, p.sub),
     }));
-    const compare: Command = {
-      id: "action:compare",
-      label: "Run a comparison",
-      hint: "Action",
-      run: () => onNavigate("models", "compare"),
-    };
-    const modelCmds: Command[] = models.map((m) => ({
-      id: `model:${m.id}`,
-      label: m.name,
-      hint: `${m.family} · ${formatParams(m.spec.params_b)}`,
-      run: () => onJumpToModel(m.id),
-    }));
-    return [compare, ...pages, ...modelCmds];
+    const modelCmds = (installed: boolean): Command[] => models
+      .filter((m) => (m.status === "installed") === installed)
+      .map((m) => ({
+        id: `model:${m.id}`,
+        label: m.name,
+        hint: installed ? "Installed" : "Not installed",
+        run: () => onJumpToModel(m.id),
+      }));
+    return [...pages, ...modelCmds(true), ...modelCmds(false)];
   }, [models, onNavigate, onJumpToModel]);
 
   const filtered = useMemo(() => {
@@ -66,21 +63,22 @@ export function CommandPalette({ open, onClose, onNavigate, onJumpToModel }: Com
       .map((c) => ({ c, score: fuzzy(q, c.label) }))
       .filter((r): r is { c: Command; score: number } => r.score !== null)
       .sort((a, b) => b.score - a.score)
-      .slice(0, 30)
       .map((r) => r.c);
   }, [commands, query]);
 
-  // Reset on open + focus the input.
   useEffect(() => {
     if (open) {
       setQuery("");
       setActive(0);
-      // focus after paint so the element exists
-      requestAnimationFrame(() => inputRef.current?.focus());
     }
   }, [open]);
 
   useEffect(() => setActive(0), [query]);
+
+  // Keep the row Return would run in view.
+  useEffect(() => {
+    listRef.current?.children[active]?.scrollIntoView({ block: "nearest" });
+  }, [active, query]);
 
   if (!open) return null;
 
@@ -92,8 +90,7 @@ export function CommandPalette({ open, onClose, onNavigate, onJumpToModel }: Com
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center px-4 pt-[15vh]" role="dialog" aria-modal="true" aria-label="Command palette">
-      <div className="absolute inset-0 bg-black/60" onClick={onClose} aria-hidden />
+    <Dialog label="Command palette" onClose={onClose} className="items-start pt-[15vh]">
       <div
         className="relative flex w-full max-w-lg flex-col overflow-hidden rounded-[var(--radius-card)] border border-hair2 bg-surface shadow-(--shadow-overlay)"
         onKeyDown={(e) => {
@@ -106,25 +103,21 @@ export function CommandPalette({ open, onClose, onNavigate, onJumpToModel }: Com
           } else if (e.key === "Enter") {
             e.preventDefault();
             run(active);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            onClose();
           }
         }}
       >
         <div className="flex items-center gap-2.5 border-b border-hair px-4">
           <SearchIcon className="size-4 shrink-0 text-fg-subtle" />
           <input
-            ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to a model, page, or action…"
+            placeholder="Jump to a page or model…"
             aria-label="Command palette search"
             className="w-full bg-transparent py-3.5 text-sm text-fg placeholder:text-fg-subtle focus:outline-none"
           />
         </div>
 
-        <ul className="scrollbar-slim max-h-80 overflow-y-auto py-1.5">
+        <ul ref={listRef} className="scrollbar-slim max-h-80 overflow-y-auto py-1.5">
           {filtered.length === 0 ? (
             <li className="px-4 py-6 text-center text-sm text-fg-subtle">No matches</li>
           ) : (
@@ -132,7 +125,9 @@ export function CommandPalette({ open, onClose, onNavigate, onJumpToModel }: Com
               <li key={c.id}>
                 <button
                   type="button"
-                  onMouseMove={() => setActive(i)}
+                  // WebKit also sends this when the list scrolls under a still pointer.
+                  onMouseMove={(e) => (e.movementX || e.movementY) && setActive(i)}
+                  onFocus={() => setActive(i)}
                   onClick={() => run(i)}
                   className={[
                     "flex w-full items-center gap-3 px-4 py-2 text-left transition-colors duration-150 ease-out",
@@ -148,7 +143,7 @@ export function CommandPalette({ open, onClose, onNavigate, onJumpToModel }: Com
           )}
         </ul>
       </div>
-    </div>
+    </Dialog>
   );
 }
 

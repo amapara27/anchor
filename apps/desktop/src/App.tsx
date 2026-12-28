@@ -32,6 +32,8 @@ function Workspace() {
   const { profile } = useHardwareProfile();
   const [visited, setVisited] = useState<Set<Tab>>(new Set(["models"]));
   const [modelsTab, setModelsTab] = useState<ModelsTab>("installed");
+  // Counts requests, so asking for the same view again still opens it.
+  const [modelsVisit, setModelsVisit] = useState(0);
   const [comparisonBusy, setComparisonBusy] = useState(false);
   const [benchmarkBusy, setBenchmarkBusy] = useState(false);
   const [mlxDownload, setMlxDownload] = useState<string | null>(null);
@@ -52,12 +54,13 @@ function Workspace() {
   const navigate = (next: Tab, sub?: ModelsTab) => {
     setVisited(v => new Set([...v, next]));
     setTab(next);
-    if (sub) setModelsTab(sub);
+    if (sub) { setModelsTab(sub); setModelsVisit(v => v + 1); }
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault(); setPaletteOpen(o => !o);
+        // Leaving a page while its dialog is open would block the whole window.
+        e.preventDefault(); setPaletteOpen(o => !o && !document.querySelector("dialog[open]"));
       }
     };
     window.addEventListener("keydown", key);
@@ -97,7 +100,7 @@ function Workspace() {
     </nav>
     {/* Mounted once per tool: navigation never discards a running job or draft. */}
     {Array.from(visited).map(page => <main key={page} hidden={tab !== page} className={tab !== page ? "hidden" : "flex min-h-0 flex-1 overflow-hidden"}>
-      {page === "models" ? <ModelsHub shown={tab === "models"} openModel={openModel} initialTab={modelsTab} onTabChange={setModelsTab} onTry={tryModel} onCompareBusy={setComparisonBusy} onBenchmark={id => { setBenchModel({id, nonce: Date.now()}); navigate("benchmarks"); }} /> :
+      {page === "models" ? <ModelsHub shown={tab === "models"} openModel={openModel} initialTab={modelsTab} visit={modelsVisit} onTabChange={setModelsTab} onTry={tryModel} onCompareBusy={setComparisonBusy} onBenchmark={id => { setBenchModel({id, nonce: Date.now()}); navigate("benchmarks"); }} /> :
        page === "chat" ? <ChatWorkspace /> :
        <div className="scrollbar-slim min-w-0 flex-1 overflow-y-auto"><div className="tool-page">
          {page === "storage" && <StoragePage />}

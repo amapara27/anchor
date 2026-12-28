@@ -302,7 +302,7 @@ export interface DownloadState {
 export type Tab = "chat" | "models" | "storage" | "benchmarks" | "settings";
 
 /** Sub-views inside the Models hub. */
-export type ModelsTab = "installed" | "discover" | "browse" | "compare";
+export type ModelsTab = "installed" | "discover" | "browse" | "huggingface" | "compare";
 
 /** Live Ollama server status. Mirrors the `get_server_status` command. */
 export interface ServerStatus {
