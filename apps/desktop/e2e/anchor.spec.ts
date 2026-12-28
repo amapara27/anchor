@@ -1612,7 +1612,7 @@ for (const [gib,gpu,expected] of [
   await boot(page,{fullCatalog:true,hardware:{memory_bytes:gib*1024**3,gpu_memory_limit_bytes:Math.round(gib*gpu*1024**3)}});
   await page.getByRole('tab',{name:'Find',exact:true}).click();
   const picks=page.getByRole('region',{name:'What do you want it for?'});
-  const labels=['A good place to start','Faster','Stronger, but tight'];
+  const labels=['A good place to start','Faster','Stronger, less memory to spare'];
   for(const [use,names] of Object.entries(expected)){
     await picks.getByRole('button',{name:use,exact:true}).click();
     await expect(picks.getByRole('listitem')).toHaveCount(names.length);

@@ -58,7 +58,7 @@ export interface Pick {
   model: LibraryModel;
   hint: HardwareHint;
   reason: string;
-  label: "A good place to start" | "Faster" | "Stronger, but tight";
+  label: "A good place to start" | "Faster" | "Stronger, less memory to spare";
 }
 
 /** Up to three picks that fit this Mac at the use's context. */
@@ -76,6 +76,6 @@ export function picksFor(use: Use, models: LibraryModel[], profile: HardwareProf
   const start = Math.max(0, fits.findIndex(({ hint: { fit } }) => fit.headroomGB >= fit.breakdown.availableGB / 3));
   const picks: Pick[] = [{ ...fits[start], label: "A good place to start" }];
   if (fits[start + 1]) picks.push({ ...fits[start + 1], label: "Faster" });
-  if (start > 0) picks.push({ ...fits[0], label: "Stronger, but tight" });
+  if (start > 0) picks.push({ ...fits[0], label: "Stronger, less memory to spare" });
   return picks;
 }

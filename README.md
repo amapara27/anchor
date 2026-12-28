@@ -254,7 +254,6 @@ Conventions worth knowing before contributing:
 
 Items, not promises with dates:
 
-- **A guided first run**: hardware profile, Ollama check, and a first model chosen to fit the machine.
 - **Importing models from Hugging Face** straight from a repo.
 - **More inference engines**, starting with direct llama.cpp.
 - **Compact density controls** in chat.

@@ -47,13 +47,12 @@ The second step, and the top of **Find**, **Suggested**, ask what you want a mod
 
 - **A good place to start:** the strongest pick that leaves at least a third of your memory free. If none does, the strongest that fits.
 - **Faster:** the next one down the list, which has less work to do for each word.
-- **Stronger, but tight:** the strongest pick that fits, when it leaves less than a third of your memory free.
+- **Stronger, less memory to spare:** the strongest pick that fits, when it leaves less than a third of your memory free.
 
 **How it works.** The picks are a short list per use in [`picks.ts`](../apps/desktop/src/lib/picks.ts), strongest first, chosen by hand from Anchor's catalog. Each reason has its source next to it: the publisher's model card, Ollama's library page or Anchor's own measurements. Anchor keeps the ones that fit at a context that suits the use: 8K for chat, and 32K for code and documents. Pressing **Try** on a pick opens it at that context.
 
 **What to keep in mind.**
 - The order comes mostly from results the publishers report about their own models. Anchor hasn't rerun those tests.
-- "Tight" in a pick's label is stricter than the **Tight** fit verdict, so a pick can say both "tight" and "Fits". The memory to spare is shown next to it.
 - "Faster" compares how the models are built. Anchor hasn't measured them on your Mac. **Measure** does that after the download.
 - The date under the picks says when they were last checked. Newer models may be out since then.
 - **All suggested models** below the picks has the rest of the catalog. Embedding models are left out there and in the model pickers, because they can't chat. An embedding model from outside the catalog isn't recognized, so it still shows in the pickers.
