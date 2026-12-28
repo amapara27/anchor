@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { flushSync } from "react-dom";
 import type { LibraryModel, ModelsTab, PromptWait } from "../types";
 import { useModels } from "../lib/useModels";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
@@ -57,20 +58,30 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<LibraryModel | null>(null);
   const inspectorRef = useRef<HTMLElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  // Where the list was before a model took its place, for the way back.
+  const listTop = useRef(0);
   const selectionTrigger = useRef<HTMLElement | null>(null);
+  // Taken from the event, because WebKit doesn't focus a clicked button. The library's dialog is gone by then, so its card counts.
+  const rememberTrigger = (e: SyntheticEvent) => {
+    const target = e.target as Element;
+    if (!target.closest('[role="dialog"], dialog')) selectionTrigger.current = target.closest<HTMLElement>('button, [role="button"]') ?? selectionTrigger.current;
+  };
   useEffect(() => {
     if (selected) {
       inspectorRef.current?.focus({preventScroll: true});
+      inspectorRef.current!.scrollTop = 0;
       // Beside the list it is already in view, so the page stays where it was.
-      if (!matchMedia(BESIDE).matches) inspectorRef.current?.scrollIntoView({block: "start"});
+      if (!matchMedia(BESIDE).matches) scroller.current!.scrollTop = 0;
     }
   }, [selected?.id, tab]);
-  const closeInspector = () => {
-    // WebKit doesn't focus a clicked button, so find the installed row by its pressed state.
-    const row = document.querySelector<HTMLElement>('.model-row[aria-pressed="true"]') ?? selectionTrigger.current;
-    setSelected(null);
-    if (row?.isConnected) row.focus();
+  const leaveInspector = (to: HTMLElement | null) => {
+    // The list has to be back on the page before it can scroll or take focus.
+    flushSync(() => setSelected(null));
+    if (!matchMedia(BESIDE).matches) scroller.current!.scrollTop = listTop.current;
+    (to?.offsetParent ? to : scroller.current!.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]'))?.focus();
   };
+  const closeInspector = () => leaveInspector(document.querySelector<HTMLElement>('.model-row[aria-pressed="true"]') ?? selectionTrigger.current);
   const inspecting = selected != null;
   useEffect(() => {
     if (!inspecting) return;
@@ -89,8 +100,10 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
   const [fitsOnly, setFitsOnly] = useState(false);
   const [sort, setSort] = useState<Sort | null>(null);
   useEffect(() => {
-    setTab(initialTab === "installed" ? "installed" : "discover");
-    if (initialTab !== "installed" && initialTab !== "compare") setFindMode(initialTab);
+    // A link from elsewhere asks for a list, which an open model would hide in a narrow window.
+    const next = initialTab === "installed" ? "installed" : "discover";
+    if (tab !== next) { setTab(next); setSelected(null); }
+    if (initialTab !== "installed" && initialTab !== "compare" && findMode !== initialTab) { setFindMode(initialTab); setSelected(null); }
   }, [visit]);
   // Once per request: `models` changes on every download tick, which would keep bringing you back.
   const opened = useRef<number | null>(null);
@@ -110,10 +123,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
   const tryModel = (id: string, context = fitCtx) => onTry(id, Math.min(context, models.find(m => m.id === id)?.spec.context_tokens || context))
     .then(() => setFirstRun(false)).catch(e => setActionError(String(e)));
   const {scan} = useStorageScan(installed.map(m => m.id).sort().join());
-  const select = (id: string) => {
-    selectionTrigger.current = document.activeElement as HTMLElement;
-    setSelected(models.find(m => m.id === id) ?? null);
-  };
+  const select = (id: string) => setSelected(models.find(m => m.id === id) ?? null);
   const hintFor = (m: LibraryModel) => hardwareHint({ id: m.id, params_b: m.spec.params_b, quant: m.spec.quant,
     contextTokens: m.spec.context_tokens || DEFAULT_CONTEXT, arch: m.arch, sizeBytes: m.size_bytes,
     measuredTps: measurements[m.id]?.decode_tps_median }, profile, fitCtx);
@@ -139,8 +149,8 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
   const switchTab = (next: ModelsTab) => { setTab(next); onTabChange(next); setSelected(null); };
   const firstSteps = <FirstRun missing={missing} connected={connected} ready={ready} use={use} onUse={setUse} onFind={() => switchTab("discover")} onTry={tryModel}
     onAsk={m => void tryModel(m.id, PICKS[use].models.some(p => p.id === m.id) ? PICKS[use].context : fitCtx)} />;
-  return <div className="scrollbar-slim min-w-0 flex-1 overflow-y-auto">
-    <div className="tool-page">
+  return <div ref={scroller} onScroll={e => { if (!selected) listTop.current = e.currentTarget.scrollTop; }} className="scrollbar-slim min-w-0 flex-1 overflow-y-auto">
+    <div className={"tool-page " + (active ? "is-inspecting" : "")}>
       <PageHeader title="Explore"
         meta={<>
           <Meta k="On disk">{formatBytes(onDisk(installed.reduce((sum,m) => sum + (m.size_bytes ?? 0),0), scan))}</Meta>
@@ -152,7 +162,9 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
         </>} />
       {!(tab === "installed" && installed.length === 0) && <NeedsOllama />}
       <Tabs ariaLabel="Models view" value={tab === "browse" ? "discover" : tab} onChange={switchTab} items={[{key:"installed",label:"Installed",count:installed.length},{key:"discover",label:"Find"}]} />
-      <div className={"model-workspace " + (active ? "has-inspector" : "")}><div className="model-content flex min-w-0 flex-col gap-5">
+      {/* Outside the list, so it stays visible when a model takes the list's place. */}
+      {(actionError || (error && !missing)) && <div role="alert" className="flex items-center gap-3 rounded-lg border border-hair p-3 text-sm"><span className="flex-1">{actionError ?? error}</span><button onClick={() => {setActionError(null); reload();}} className="text-accent-text">Retry</button></div>}
+      <div className={"model-workspace " + (active ? "has-inspector" : "")}><div onClickCapture={rememberTrigger} onKeyDownCapture={rememberTrigger} className="model-content flex min-w-0 flex-col gap-5">
       {tab === "installed" && <NewModelsNotice shown={shown} installed={installed.map(m => m.id)} onSee={m => { switchTab("discover"); setFindMode("browse"); setSelected(m); }} />}
       {tab === "installed" && !loading && ready && firstSteps}
       {tab === "installed" && installed.length > 0 && <div className="flex flex-wrap items-center gap-3">
@@ -160,7 +172,6 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
         <div className="button-group"><button aria-pressed={fitsOnly} onClick={() => setFitsOnly(v=>!v)}>Fits at {formatContext(fitCtx)}</button></div>
         <button aria-label="Refresh installed models" title="Refresh installed models" onClick={reload} className="flex size-8 items-center justify-center rounded-control border border-hair text-fg-muted transition-colors hover:border-hair2 hover:text-fg"><RefreshIcon className="size-3.5" /></button>
       </div>}
-      {(actionError || (error && !missing)) && <div role="alert" className="flex items-center gap-3 rounded-lg border border-hair p-3 text-sm"><span className="flex-1">{actionError ?? error}</span><button onClick={() => {setActionError(null); reload();}} className="text-accent-text">Retry</button></div>}
       {tab === "installed" && (loading ? <p role="status">Loading your models…</p> : installed.length === 0 ? firstSteps :
         <div aria-label="Installed model list" className="model-table">
           <div className="model-columns model-table-header th"><span aria-hidden>model</span><span aria-hidden>size</span><span aria-hidden>quant</span><span aria-hidden>fit @ {formatContext(fitCtx)}</span>
@@ -185,6 +196,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
         {findMode === "discover" ? <div className="flex flex-col gap-8"><ModelPicks use={use} onUse={setUse} onTry={tryModel} /><SuggestedModels onSelect={select} onTry={tryModel} /></div> : findMode === "huggingface" ? <HuggingFacePage onSelect={setSelected} onTry={tryModel} selectedId={selected?.id ?? null} /> : <BrowsePage onTry={tryModel} onSelect={setSelected} selectedTag={selected?.id ?? null} />}
       </div>}
       </div>
+      {active && <button type="button" aria-label={"Back to " + (tab === "installed" ? "Installed" : "Find")} onClick={closeInspector} className="inspector-back text-[13px] text-accent-text"><ChevronRightIcon className="size-3.5 rotate-180" />{tab === "installed" ? "Installed" : "Find"}</button>}
       {active && <section ref={inspectorRef} tabIndex={-1} aria-label="Model inspector" className="model-inspector scrollbar-slim">
         <ModelDetailAside key={active.id} onClose={closeInspector} model={active} context={fitCtx} measured={measurements[active.id]}
           ollamaVersion={server?.version ?? null} host={server?.host || "http://localhost:11434"} hostLocal={server?.local ?? true}
@@ -194,7 +206,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
       </section>}
       </div>
       <ConfirmDialog open={pendingRemove} title="Remove model?" body={"Remove " + (active?.name ?? "model") + " from disk? You can download it again, or create it again if it is a copy you made."} confirmLabel="Remove" onCancel={() => setPendingRemove(false)} onConfirm={() => {
-        setPendingRemove(false); if(active) void removeModel(active.id).then(()=>setSelected(null)).catch(e=>setActionError(String(e)));
+        setPendingRemove(false); if(active) void removeModel(active.id).then(() => leaveInspector(null)).catch(e=>setActionError(String(e)));
       }} />
     </div>
   </div>;

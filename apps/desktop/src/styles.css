@@ -381,6 +381,14 @@
   .has-inspector .model-inspector { position: sticky; top: 0; max-height: calc(100dvh - 48px); overflow-y: auto; border-block: 0; border-left: 1px solid var(--hair); }
   .has-inspector .model-columns { grid-template-columns: minmax(120px, 1fr) 60px 52px 92px 144px 12px; gap: 12px; }
 }
+.inspector-back { display: none; }
+/* No room beside the list, so an open model takes its place. */
+@media not all and (min-width: 1200px) {
+  .is-inspecting .tool-tabs, .is-inspecting .model-content { display: none; }
+  .inspector-back { display: flex; align-items: center; align-self: start; justify-self: start; gap: 4px; }
+  .model-inspector { max-width: 640px; padding-top: 0; border-block: 0; }
+  .model-inspector > div { padding-inline: 0; }
+}
 @media (max-width: 980px) {
   .tool-sidebar { width: 156px; }
   .titlebar-search { width: 180px; }
