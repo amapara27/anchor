@@ -90,7 +90,14 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
     else { setTab("discover"); setFindMode(initialTab); }
     if (initialTab === "compare") setCompared(true);
   }, [visit]);
-  useEffect(() => { if (openModel) { setTab("installed"); setSelected(models.find(m => m.id === openModel.id) ?? null); } }, [openModel, models]);
+  // Once per request: `models` changes on every download tick, which would keep bringing you back.
+  const opened = useRef<number | null>(null);
+  useEffect(() => {
+    const model = openModel && openModel.nonce !== opened.current && models.find(m => m.id === openModel.id);
+    if (!model) return;
+    opened.current = openModel.nonce;
+    setTab("installed"); setSelected(model);
+  }, [openModel, models]);
   const installed = models.filter(m => m.status === "installed");
   const [use, setUse] = useState<Use>("chat");
   // Set once Ollama answers with no models, so the last step shows only after a first download.

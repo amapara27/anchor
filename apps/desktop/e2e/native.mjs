@@ -218,6 +218,14 @@ try{
   await cli(['bench','run',catalog[0].id,'--scenario','classify','--json'],1);
   await cli(['models','unload',catalog[0].id,'--json'],1);
   await cli(['chat','ls','--json']);
+  // Stop works on a message that is still waiting behind the benchmark.
+  const waitingChat=JSON.stringify(shared[0].id);
+  await execute('window.__waitingChat="waiting";window.__TAURI_INTERNALS__.invoke("run_chat",{conversationId:'+waitingChat+',model:'+JSON.stringify(catalog[0].id)+',content:"Still waiting",onEvent:"__CHANNEL__:98766"}).then(()=>{window.__waitingChat="stopped"},e=>{window.__waitingChat=String(e)});return true;');
+  await new Promise(r=>setTimeout(r,500));
+  assert.equal(await execute('return window.__waitingChat;'),'waiting');
+  await execute('return window.__TAURI_INTERNALS__.invoke("stop_chat",{conversationId:'+waitingChat+'});');
+  await wait(async()=>await execute('return window.__waitingChat;')==='stopped','a waiting message stops while the benchmark runs');
+  assert(!requests.some(r=>JSON.stringify(r.body??'').includes('Still waiting')),'a stopped message never reaches Ollama');
   await execute('return window.__TAURI_INTERNALS__.invoke("stop_benchmark");');
   await execute('return window.__interopRun;');
   await cli(['bench','run',catalog[0].id,'--scenario','classify','--repeats','fast','--json'],0,async()=>{

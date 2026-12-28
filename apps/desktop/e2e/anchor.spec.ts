@@ -87,7 +87,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             state.chatStop=false;
             const id=args.conversationId;
             // As in the backend, waiting for another run and failing to start both come before the message is saved.
-            while(state.hold) await sleep(20);
+            while(state.hold&&!state.chatStop) await sleep(20);
             if(state.failChat) throw state.failChat;
             if(state.chatStop) {emit(args.onEvent,{kind:'result',response:'',thinking:'',stats:{}});return;}
             state.messages[id].push({id:'user',role:'user',content:args.content,thinking:null,stats_json:null,created_ms:Date.now()});
@@ -2158,14 +2158,26 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(waiting).toHaveCount(2);
     await expect(main.getByText(/generating/)).toHaveCount(0);
     await shot(page,'chat-waiting');
-    // Stopped before it was sent, the text comes back.
+    // Stopped before it was sent, the text comes back, without waiting for the benchmark.
     await page.getByRole('button',{name:'Stop generating',exact:true}).click();
-    await set(page,{hold:false});
     await expect(box).toHaveValue('Are you there?');
     await expect(waiting).toHaveCount(0);
+    await set(page,{hold:false});
     await expect(page.getByRole('status',{name:'Activity'})).toHaveCount(0);
     await page.getByRole('button',{name:'Send message'}).click();
     await expect(main.getByText('A useful local answer.',{exact:true})).toBeVisible();
+  });
+
+  test('a download leaves you where you are after opening a model from the palette at '+width,async({page})=>{
+    await start(page);
+    await page.keyboard.press('ControlOrMeta+k');
+    await page.getByLabel('Command palette search').fill(catalog[0].name);await page.keyboard.press('Enter');
+    await expect(page.getByRole('region',{name:'Model inspector'})).toBeVisible();
+    const find=page.getByRole('tab',{name:'Find',exact:true});
+    await find.click();
+    await page.getByRole('button',{name:'Download '+catalog[2].name,exact:true}).click();
+    await expect(page.locator('.row-item').filter({has:inspectButton(page,catalog[2].name)}).getByRole('button',{name:'Try',exact:true})).toBeVisible();
+    await expect(find).toHaveAttribute('aria-selected','true');
   });
 
   test('keyboard focus is easy to see at '+width,async({page})=>{

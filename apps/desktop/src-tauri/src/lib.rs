@@ -572,8 +572,14 @@ async fn chat_turn(
         return stopped_early(on_event);
     }
     let state = app.state::<ServerState>();
-    let _run = state.compare_lock.lock().await;
-    if cancel.load(Ordering::Relaxed) { return stopped_early(on_event); }
+    // Stop must work while the message waits behind another run. The lock future is
+    // kept across polls so the message keeps its place in the queue.
+    let mut turn = Box::pin(state.compare_lock.lock());
+    let _run = loop {
+        let run = tokio::time::timeout(std::time::Duration::from_millis(100), &mut turn).await;
+        if cancel.load(Ordering::Relaxed) { return stopped_early(on_event); }
+        if let Ok(run) = run { break run; }
+    };
     let registry = registry(app)?;
     let _work = state.start_work(&registry)?;
     state.note_load(&registry, &model).await;
