@@ -22,7 +22,7 @@ export function ToolCheckSection({ model, ollamaVersion }: { model: string; olla
   const outdated = useSavedChecks()[model]?.tool_check_outdated;
   const version = saved?.ollama_version;
   return <CheckRow name="Tool calls" done={!!saved} busy={running != null} onStart={() => void startToolCheck(model)} onStop={stopToolCheck}
-    progress={mine ? progress ? `Question ${progress.done + 1} of ${progress.total}` : "Starting…" : null}
+    progress={mine ? progress ? `Question ${progress.done + 1} of ${progress.total}` : "Waiting to start…" : null}
     value={saved ? <Figure>{saved.answers.filter(a => a.outcome === "right").length} of {saved.answers.length}</Figure> : noResult(saved, outdated)}
     note={version && ollamaVersion && version !== ollamaVersion && "stale"} error={failed?.model === model && failed.message}>
     {saved ? <Result check={saved} current={ollamaVersion} /> :

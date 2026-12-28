@@ -27,7 +27,7 @@ export function PromptWaitSection({ model, hardware, ollamaVersion }: {
   // 16K is what the model table shows; without it, the largest size that worked.
   const shown = result?.sizes.find(s => s.num_ctx === 16384) ?? result?.sizes[result.sizes.length - 1];
   return <CheckRow name="Long prompts" done={!!result} busy={running != null} disabled={sizes.length === 0} onStart={() => void startPromptWait(model.id, sizes)} onStop={stopPromptWait}
-    progress={mine ? size ? `Measuring ${formatContext(size)}…` : "Starting…" : null}
+    progress={mine ? size ? `Measuring ${formatContext(size)}…` : "Waiting to start…" : null}
     value={result ? shown && <Figure>{seconds(shown.first_ms)} at {formatContext(shown.num_ctx)}</Figure> : sizes.length === 0 && tierAt(possible[0]) !== "unknown" ? "Doesn't fit" : noResult(result, outdated)}
     note={[result?.failed.length ? `${result.failed.length} failed` : "", version && ollamaVersion && version !== ollamaVersion ? "stale" : ""].filter(Boolean).join(", ")}
     error={failed?.model === model.id && failed.message}>

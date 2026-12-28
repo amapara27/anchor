@@ -86,6 +86,18 @@ impl ServerState {
         Ok(OwnWork(self))
     }
 
+    /// Waits behind any other run. `None` once `cancel` is set, so Stop works on a
+    /// run that hasn't started.
+    async fn turn(&self, cancel: &AtomicBool) -> Option<tokio::sync::MutexGuard<'_, ()>> {
+        // Kept across polls, so the run keeps its place in the queue.
+        let mut turn = Box::pin(self.compare_lock.lock());
+        loop {
+            let run = tokio::time::timeout(std::time::Duration::from_millis(100), &mut turn).await;
+            if cancel.load(Ordering::Relaxed) { return None; }
+            if let Ok(run) = run { return Some(run); }
+        }
+    }
+
     /// Records that Anchor is about to load `model`, unless another client already has.
     async fn note_load(&self, registry: &Registry, model: &str) {
         let Ok(resident) = anchor_hub::status::running(registry).await else { return };
@@ -393,7 +405,7 @@ async fn run_prompt_set(
     state.comparison_cancel.store(false, Ordering::Relaxed);
     ensure_server(&app).await?;
     let registry = registry(&app)?;
-    let _run = state.compare_lock.lock().await;
+    let Some(_run) = state.turn(&state.comparison_cancel).await else { return Ok(None) };
     let _work = state.start_work(&registry)?;
     for model in &models {
         state.note_load(&registry, model).await;
@@ -419,7 +431,7 @@ async fn check_rules(app: AppHandle, model: String, on_event: Channel<ToolCheckP
     state.rule_check_cancel.store(false, Ordering::Relaxed);
     ensure_server(&app).await?;
     let registry = registry(&app)?;
-    let _run = state.compare_lock.lock().await;
+    let Some(_run) = state.turn(&state.rule_check_cancel).await else { return Ok(()) };
     let _work = state.start_work(&registry)?;
     state.note_load(&registry, &model).await;
     registry
@@ -449,7 +461,7 @@ async fn check_tools(app: AppHandle, model: String, on_event: Channel<ToolCheckP
     state.tool_check_cancel.store(false, Ordering::Relaxed);
     ensure_server(&app).await?;
     let registry = registry(&app)?;
-    let _run = state.compare_lock.lock().await;
+    let Some(_run) = state.turn(&state.tool_check_cancel).await else { return Ok(()) };
     let _work = state.start_work(&registry)?;
     state.note_load(&registry, &model).await;
     registry
@@ -480,7 +492,7 @@ async fn measure_prompt_wait(app: AppHandle, model: String, sizes: Vec<u32>, on_
     state.prompt_wait_cancel.store(false, Ordering::Relaxed);
     ensure_server(&app).await?;
     let registry = registry(&app)?;
-    let _run = state.compare_lock.lock().await;
+    let Some(_run) = state.turn(&state.prompt_wait_cancel).await else { return Ok(None) };
     let _work = state.start_work(&registry)?;
     state.note_load(&registry, &model).await;
     registry
@@ -572,14 +584,7 @@ async fn chat_turn(
         return stopped_early(on_event);
     }
     let state = app.state::<ServerState>();
-    // Stop must work while the message waits behind another run. The lock future is
-    // kept across polls so the message keeps its place in the queue.
-    let mut turn = Box::pin(state.compare_lock.lock());
-    let _run = loop {
-        let run = tokio::time::timeout(std::time::Duration::from_millis(100), &mut turn).await;
-        if cancel.load(Ordering::Relaxed) { return stopped_early(on_event); }
-        if let Ok(run) = run { break run; }
-    };
+    let Some(_run) = state.turn(cancel).await else { return stopped_early(on_event) };
     let registry = registry(app)?;
     let _work = state.start_work(&registry)?;
     state.note_load(&registry, &model).await;
@@ -907,11 +912,8 @@ async fn run_benchmark(
     let registry = registry(&app)?;
     let hw = hw_identity(&app)?;
     let id = install_id(&app)?;
-    let _run = state.compare_lock.lock().await;
+    let Some(_run) = state.turn(&state.bench_cancel).await else { return stopped(&on_event) };
     let _work = state.start_work(&registry)?;
-    if state.bench_cancel.load(Ordering::Relaxed) {
-        return stopped(&on_event);
-    }
     state.note_load(&registry, &model).await;
 
     let on_progress = |event: BenchProgress| {

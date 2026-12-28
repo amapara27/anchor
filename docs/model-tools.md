@@ -23,7 +23,7 @@ Memory fit and speed don't tell you everything about a local model. This page co
 
 Compare is also in the terminal (`anchor models compare`), for two models and without saving. Prompt sets, the checks, the cut-prompt notes and the copy button are in the desktop app only, and they work on Ollama models.
 
-The checks run one at a time, keep going when you leave the page, and can be stopped from the bar at the bottom of the window. A message you send in **Try** meanwhile waits for the run to finish, and says which one. A stopped run isn't saved. Results stay on your Mac and belong to one exact model build. After a model is updated, Anchor says it has been updated since it was last checked. Nothing reruns by itself.
+You can start several checks at once. They run one after another, keep going when you leave the page, and can be stopped from the bar at the bottom of the window. A message you send in **Try** meanwhile waits for the run to finish, and says which one. A stopped run isn't saved. Results stay on your Mac and belong to one exact model build. After a model is updated, Anchor says it has been updated since it was last checked. Nothing reruns by itself.
 
 ## Context that fits
 

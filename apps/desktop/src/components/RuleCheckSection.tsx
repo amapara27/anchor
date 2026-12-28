@@ -22,7 +22,7 @@ export function RuleCheckSection({ model, hardware, ollamaVersion }: {
   const longest = saved ? Math.max(...saved.answers.map(a => a.length)) : 0;
   const last = saved?.answers.filter(a => a.length === longest) ?? [];
   return <CheckRow name="Early rules" done={!!saved} busy={running != null} disabled={!fits} onStart={() => void startRuleCheck(model.id)} onStop={stopRuleCheck}
-    progress={mine ? progress ? `Question ${progress.done + 1} of ${progress.total}` : "Starting…" : null}
+    progress={mine ? progress ? `Question ${progress.done + 1} of ${progress.total}` : "Waiting to start…" : null}
     value={saved ? <Figure>{last.filter(a => a.right).length} of {last.length} at {about(longest)}</Figure> : fits ? noResult(saved, outdated) : "Doesn't fit"}
     note={version && ollamaVersion && version !== ollamaVersion && "stale"} error={failed?.model === model.id && failed.message}>
     {!fits && <p className="text-xs leading-relaxed text-fg-muted">Needs a 16K context, which doesn't fit in GPU memory.</p>}
