@@ -165,7 +165,7 @@ try{
   await wait(()=>requests.filter(r=>r.url==='/api/chat').length>beforeRegenerate,'regenerate dispatch');
   await wait(()=>execute('return window.__TAURI_INTERNALS__.invoke("list_conversations").then(async c=>(await window.__TAURI_INTERNALS__.invoke("conversation_messages",{id:c[0].id})).length===2);'),'regenerated turn replaces its predecessor');
   checkpoint('comparison-cancellation-and-completion');
-  await nav('Explore');await click('Compare','[role="tab"]');
+  await nav('Compare');
   await attrClick('Model A model');await click(catalog[0].name,'[role="option"]');
   await attrClick('Model B model');await click(catalog[1].name,'[role="option"]');
   await execute("const e=document.querySelector('#comparison-prompt');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'Native comparison');e.dispatchEvent(new Event('input',{bubbles:true}));return true;");
@@ -183,7 +183,7 @@ try{
     assert.equal(body.options.num_predict,undefined,'Compare has no hidden answer cap');
     assert.equal(body.system,undefined,'Compare adds no system prompt');
   }
-  await attrClick('Installed');await attrClick('Inspect '+catalog[1].name);await click('Benchmark','[aria-label="Model inspector"] button');
+  await nav('Explore');await attrClick('Installed');await attrClick('Inspect '+catalog[1].name);await click('Benchmark','[aria-label="Model inspector"] button');
   checkpoint('benchmark-stop-complete-and-sqlite');
   await wait(()=>execute(`return document.querySelector('[aria-label=\"Benchmark model\"]')?.textContent.includes(${JSON.stringify(catalog[1].name)})`),'benchmark model handoff');
   slow=true;await click('Run suite');await nav('Explore');await click('Stop benchmark');await nav('Benchmark');

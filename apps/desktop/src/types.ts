@@ -299,9 +299,9 @@ export interface DownloadState {
 // ---------------------------------------------------------------------------
 
 /** The top-level sections selectable from the sidebar. */
-export type Tab = "chat" | "models" | "storage" | "benchmarks" | "settings";
+export type Tab = "chat" | "models" | "compare" | "storage" | "benchmarks" | "settings";
 
-/** Sub-views inside the Models hub. */
+/** Sub-views of Explore. "compare" is only an old link: `navigate` in App sends it to the Compare page. */
 export type ModelsTab = "installed" | "discover" | "browse" | "huggingface" | "compare";
 
 /** Live Ollama server status. Mirrors the `get_server_status` command. */

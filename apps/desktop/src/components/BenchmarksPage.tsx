@@ -187,7 +187,7 @@ export function BenchmarksPage({openModel, onBusy, onDownloadChange}: {openModel
   return (
     <>
       <PageHeader
-        title="Benchmarks"
+        title="Benchmark"
         meta={<>
           <Meta k="Machine">{profile?.chip ?? profile?.model_name ?? "This Mac"}</Meta>
           {profile?.memory_bytes != null && <Meta k="Memory">{formatBytes(profile.memory_bytes)}</Meta>}

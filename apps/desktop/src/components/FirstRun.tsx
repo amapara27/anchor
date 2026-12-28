@@ -2,12 +2,21 @@ import type { ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import type { LibraryModel } from "../types";
 import type { Use } from "../lib/picks";
+import { useServerStatus } from "../lib/useServerStatus";
 import { ModelPicks } from "./ModelPicks";
 import { GhostButton, PrimaryButton } from "./PageHeader";
 import { CheckIcon } from "./icons";
 
 export function OllamaLink({ children, className }: { children: ReactNode; className: string }) {
   return <a href="https://ollama.com/download" onClick={e => { e.preventDefault(); void openUrl(e.currentTarget.href); }} className={className}>{children}</a>;
+}
+
+/** One line for pages that can't do anything until Ollama is on this Mac. */
+export function NeedsOllama() {
+  const { status } = useServerStatus();
+  if (!status?.local || status.reachable || status.installed) return null;
+  return <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-hair p-3 text-sm"><span className="flex-1">Anchor needs Ollama to run models.</span>
+    <OllamaLink className="text-accent-text underline underline-offset-4">Install Ollama</OllamaLink></div>;
 }
 
 /** From no Ollama to a first answer. `ready` is the model just installed, which opens the last step. */

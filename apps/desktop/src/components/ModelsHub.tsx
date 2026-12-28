@@ -8,19 +8,19 @@ import { hardwareHint } from "../lib/hint";
 import { fitsUpTo } from "../lib/fitsUpTo";
 import { PICKS, type Use } from "../lib/picks";
 import { DEFAULT_CONTEXT } from "../lib/fit";
-import { FIT_CONTEXTS, setFitContext, useFitContext } from "../lib/useFitContext";
+import { useFitContext } from "../lib/useFitContext";
 import { refreshMeasurements, useMeasurements } from "../lib/useMeasurements";
 import { OUTDATED, refreshSavedChecks, useSavedChecks } from "../lib/useSavedChecks";
 import { onDisk, useStorageScan } from "../lib/useStorageScan";
 import { useServerStatus } from "../lib/useServerStatus";
 import { ModelDetailAside } from "./ModelDetailAside";
-import { FirstRun, OllamaLink } from "./FirstRun";
+import { FirstRun, NeedsOllama } from "./FirstRun";
 import { ModelPicks } from "./ModelPicks";
 import { SuggestedModels } from "./SuggestedModels";
 import { NewModelsNotice } from "./NewModelsNotice";
 import { BrowsePage } from "./BrowsePage";
 import { HuggingFacePage } from "./HuggingFacePage";
-import { ModelComparison } from "./ModelComparison";
+import { ContextPicker } from "./ContextPicker";
 import { seconds } from "./PromptWaitSection";
 import { Tabs } from "./ui/Tabs";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
@@ -35,13 +35,12 @@ const BESIDE = "(min-width: 1200px)";
 const waitTitle = (wait: PromptWait) => wait.sizes
   .map(s => `${formatContext(s.num_ctx)}: ${seconds(s.first_ms)} first time, ${seconds(s.next_ms)} next turn`).join("\n");
 
-export function ModelsHub({shown, openModel, initialTab = "installed", visit, onTabChange, onTry, onBenchmark, onCompareBusy}: {
+export function ModelsHub({shown, openModel, initialTab = "installed", visit, onTabChange, onTry, onBenchmark}: {
   /** Pages stay mounted when you leave them, so this says whether Explore is on screen. */
   shown: boolean;
   openModel: {id: string; nonce: number} | null; initialTab?: ModelsTab;
   /** Changes each time another part of the app asks for `initialTab`. */
   visit: number;
-  onCompareBusy?: (busy: boolean) => void;
   onTabChange: (tab: ModelsTab) => void;
   onTry: (id: string, context: number) => Promise<void>; onBenchmark: (id: string) => void;
 }) {
@@ -59,7 +58,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
   const inspectorRef = useRef<HTMLElement>(null);
   const selectionTrigger = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (selected && tab !== "compare") {
+    if (selected) {
       inspectorRef.current?.focus({preventScroll: true});
       // Beside the list it is already in view, so the page stays where it was.
       if (!matchMedia(BESIDE).matches) inspectorRef.current?.scrollIntoView({block: "start"});
@@ -71,7 +70,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
     setSelected(null);
     if (row?.isConnected) row.focus();
   };
-  const inspecting = selected != null && tab !== "compare";
+  const inspecting = selected != null;
   useEffect(() => {
     if (!inspecting) return;
     const onKey = (e: KeyboardEvent) => {
@@ -86,13 +85,11 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
   const [pendingRemove, setPendingRemove] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const [findMode, setFindMode] = useState<"discover" | "browse" | "huggingface">("discover");
-  const [compared, setCompared] = useState(false);
   const [fitsOnly, setFitsOnly] = useState(false);
   const [sort, setSort] = useState<Sort | null>(null);
   useEffect(() => {
-    if (initialTab === "installed" || initialTab === "compare") setTab(initialTab);
-    else { setTab("discover"); setFindMode(initialTab); }
-    if (initialTab === "compare") setCompared(true);
+    setTab(initialTab === "installed" ? "installed" : "discover");
+    if (initialTab !== "installed" && initialTab !== "compare") setFindMode(initialTab);
   }, [visit]);
   // Once per request: `models` changes on every download tick, which would keep bringing you back.
   const opened = useRef<number | null>(null);
@@ -138,28 +135,23 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
   const rows = installed.filter(m => (!query || (m.name + " " + m.id).toLowerCase().includes(query.toLowerCase())) && (!fitsOnly || hintFor(m).tier === "ok"));
   if (sort) rows.sort((a, b) => score[sort](b) - score[sort](a));
   const active = selected ? models.find(m => m.id === selected.id) ?? selected : null;
-  const switchTab = (next: ModelsTab) => { setTab(next); onTabChange(next); setSelected(null); if (next === "compare") setCompared(true); };
+  const switchTab = (next: ModelsTab) => { setTab(next); onTabChange(next); setSelected(null); };
   const firstSteps = <FirstRun missing={missing} connected={connected} ready={ready} use={use} onUse={setUse} onFind={() => switchTab("discover")} onTry={tryModel}
     onAsk={m => void tryModel(m.id, PICKS[use].models.some(p => p.id === m.id) ? PICKS[use].context : fitCtx)} />;
   return <div className="scrollbar-slim min-w-0 flex-1 overflow-y-auto">
     <div className="tool-page">
-      <PageHeader title={tab === "compare" ? "Compare" : "Models"}
-        meta={tab !== "compare" && <>
+      <PageHeader title="Explore"
+        meta={<>
           <Meta k="On disk">{formatBytes(onDisk(installed.reduce((sum,m) => sum + (m.size_bytes ?? 0),0), scan))}</Meta>
           <Meta k="Machine">{profile?.chip ?? "Your Mac"}{profile?.memory_bytes ? " · " + formatBytes(profile.memory_bytes) : ""}</Meta>
         </>}
         actions={<>
-          <label className="flex items-center gap-2 text-[13px] text-fg-muted">Context
-            <select aria-label="Fit context" value={fitCtx} onChange={e => setFitContext(Number(e.target.value))} className="select-native data">
-              {FIT_CONTEXTS.map(n => <option key={n} value={n}>{formatContext(n)}</option>)}
-            </select>
-          </label>
-          {tab !== "compare" && <PrimaryButton onClick={() => switchTab("discover")}><PlusIcon className="size-3.5" />Add model</PrimaryButton>}
+          <ContextPicker />
+          <PrimaryButton onClick={() => switchTab("discover")}><PlusIcon className="size-3.5" />Add model</PrimaryButton>
         </>} />
-      {missing && !(tab === "installed" && installed.length === 0) && <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-hair p-3 text-sm"><span className="flex-1">Anchor needs Ollama to run models.</span>
-        <OllamaLink className="text-accent-text underline underline-offset-4">Install Ollama</OllamaLink></div>}
-      <Tabs ariaLabel="Models view" value={tab === "browse" ? "discover" : tab} onChange={switchTab} items={[{key:"installed",label:"Installed",count:installed.length},{key:"discover",label:"Find"},{key:"compare",label:"Compare"}]} />
-      <div className={"model-workspace " + (active && tab !== "compare" ? "has-inspector" : "")}><div className="model-content flex min-w-0 flex-col gap-5">
+      {!(tab === "installed" && installed.length === 0) && <NeedsOllama />}
+      <Tabs ariaLabel="Models view" value={tab === "browse" ? "discover" : tab} onChange={switchTab} items={[{key:"installed",label:"Installed",count:installed.length},{key:"discover",label:"Find"}]} />
+      <div className={"model-workspace " + (active ? "has-inspector" : "")}><div className="model-content flex min-w-0 flex-col gap-5">
       {tab === "installed" && <NewModelsNotice shown={shown} installed={installed.map(m => m.id)} onSee={m => { switchTab("discover"); setFindMode("browse"); setSelected(m); }} />}
       {tab === "installed" && !loading && ready && firstSteps}
       {tab === "installed" && installed.length > 0 && <div className="flex flex-wrap items-center gap-3">
@@ -191,9 +183,8 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
         <div className="button-group mb-5">{([['discover','Suggested'],['browse','Ollama library'],['huggingface','Hugging Face']] as const).map(([mode,label])=><button key={mode} aria-pressed={findMode === mode} onClick={() => setFindMode(mode)}>{label}</button>)}</div>
         {findMode === "discover" ? <div className="flex flex-col gap-8"><ModelPicks use={use} onUse={setUse} onTry={tryModel} /><SuggestedModels onSelect={select} onTry={tryModel} /></div> : findMode === "huggingface" ? <HuggingFacePage onSelect={setSelected} onTry={tryModel} selectedId={selected?.id ?? null} /> : <BrowsePage onTry={tryModel} onSelect={setSelected} selectedTag={selected?.id ?? null} />}
       </div>}
-      {compared && <div hidden={tab !== "compare"}><ModelComparison shown={shown && tab === "compare"} onBusy={onCompareBusy} /></div>}
       </div>
-      {active && tab !== "compare" && <section ref={inspectorRef} tabIndex={-1} aria-label="Model inspector" className="model-inspector scrollbar-slim">
+      {active && <section ref={inspectorRef} tabIndex={-1} aria-label="Model inspector" className="model-inspector scrollbar-slim">
         <ModelDetailAside key={active.id} onClose={closeInspector} model={active} context={fitCtx} measured={measurements[active.id]}
           ollamaVersion={server?.version ?? null} host={server?.host || "http://localhost:11434"} hostLocal={server?.local ?? true}
           onSelectTag={setSelected} download={downloads[active.id]} hardware={profile}

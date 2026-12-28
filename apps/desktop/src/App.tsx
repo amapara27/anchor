@@ -7,6 +7,10 @@ import { ChatProvider, useChat } from "./lib/useChat";
 import { TitleBar } from "./components/TitleBar";
 import { ChatWorkspace } from "./components/ChatWorkspace";
 import { ModelsHub } from "./components/ModelsHub";
+import { ModelComparison } from "./components/ModelComparison";
+import { ContextPicker } from "./components/ContextPicker";
+import { NeedsOllama } from "./components/FirstRun";
+import { PageHeader } from "./components/PageHeader";
 import { StoragePage } from "./components/StoragePage";
 import { BenchmarksPage } from "./components/BenchmarksPage";
 import { SettingsPage } from "./components/SettingsPage";
@@ -52,9 +56,11 @@ function Workspace() {
   const { downloads, cancelDownload, dismissDownload } = useModels();
   const { create, runningIds, stop, conversations } = useChat();
   const navigate = (next: Tab, sub?: ModelsTab) => {
-    setVisited(v => new Set([...v, next]));
-    setTab(next);
-    if (sub) { setModelsTab(sub); setModelsVisit(v => v + 1); }
+    // Compare used to be a tab in Explore, and links still say so.
+    const page = sub === "compare" ? "compare" : next;
+    setVisited(v => new Set([...v, page]));
+    setTab(page);
+    if (sub && sub !== "compare") { setModelsTab(sub); setModelsVisit(v => v + 1); }
   };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -89,13 +95,12 @@ function Workspace() {
         {id: "models", sub: "installed", label: "Explore", icon: LayersIcon},
         {id: "benchmarks", label: "Benchmark", icon: ZapIcon},
         {id: "chat", label: "Try", icon: ChatIcon},
-        {id: "models", sub: "compare", label: "Compare", icon: CompareIcon},
+        {id: "compare", label: "Compare", icon: CompareIcon},
         {id: "storage", label: "Storage", icon: StorageIcon},
         {id: "settings", label: "Settings", icon: SettingsIcon},
       ] as const).map(item => {
         const sub = "sub" in item ? item.sub : undefined;
-        const active = tab === item.id && (item.id !== "models" || (modelsTab === "compare") === (sub === "compare"));
-        return <button key={item.label} aria-label={item.label} title={item.label} onClick={() => navigate(item.id, sub)} aria-current={active ? "page" : undefined} className="tool-nav-item">
+        return <button key={item.label} aria-label={item.label} title={item.label} onClick={() => navigate(item.id, sub)} aria-current={tab === item.id ? "page" : undefined} className="tool-nav-item">
           <item.icon className="size-[18px] shrink-0" /><span className="tool-nav-label">{item.label}</span>
         </button>;
       })}
@@ -103,9 +108,10 @@ function Workspace() {
     </nav>
     {/* Mounted once per tool: navigation never discards a running job or draft. */}
     {Array.from(visited).map(page => <main key={page} hidden={tab !== page} className={tab !== page ? "hidden" : "flex min-h-0 flex-1 overflow-hidden"}>
-      {page === "models" ? <ModelsHub shown={tab === "models"} openModel={openModel} initialTab={modelsTab} visit={modelsVisit} onTabChange={setModelsTab} onTry={tryModel} onCompareBusy={setComparisonBusy} onBenchmark={id => { setBenchModel({id, nonce: Date.now()}); navigate("benchmarks"); }} /> :
+      {page === "models" ? <ModelsHub shown={tab === "models"} openModel={openModel} initialTab={modelsTab} visit={modelsVisit} onTabChange={setModelsTab} onTry={tryModel} onBenchmark={id => { setBenchModel({id, nonce: Date.now()}); navigate("benchmarks"); }} /> :
        page === "chat" ? <ChatWorkspace busyWith={busyWith} /> :
        <div className="scrollbar-slim min-w-0 flex-1 overflow-y-auto"><div className="tool-page">
+         {page === "compare" && <><PageHeader title="Compare" actions={<ContextPicker />} /><NeedsOllama /><ModelComparison shown={tab === "compare"} onBusy={setComparisonBusy} /></>}
          {page === "storage" && <StoragePage />}
          {page === "benchmarks" && <BenchmarksPage openModel={benchModel} onBusy={setBenchmarkBusy} onDownloadChange={setMlxDownload} />}
          {page === "settings" && <SettingsPage />}

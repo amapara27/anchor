@@ -155,6 +155,8 @@ export function ChatWorkspace({ busyWith }: {
     <div className="relative flex min-w-0 flex-1">
       {/* Thread */}
       <section className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {/* The toolbar shows the chat's own title, so only the page name is said here. */}
+        <h1 className="sr-only">Try</h1>
         <ThreadHeader
           convo={activeConvo}
           messages={messages}

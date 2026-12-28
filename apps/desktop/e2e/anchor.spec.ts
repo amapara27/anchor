@@ -248,7 +248,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
     };
   }, {catalog:options.fullCatalog?fullCatalog:catalog,mlxCatalog,options});
   await page.goto('/');
-  await expect(page.getByRole('heading',{name:'Models',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Explore',exact:true})).toBeVisible();
 }
 const nav = (page: Page, name: string) => ({click: async () => { await page.getByRole('navigation',{name:'Tools'}).getByRole('button',{name,exact:true}).click(); }});
 async function selectModel(page: Page, label: string, name: string) {
@@ -335,7 +335,7 @@ test('empty installation → find → download → installed; removal requires c
 });
 
 test('comparison survives navigation and can be stopped elsewhere',async({page})=>{
-  await boot(page);await page.getByRole('tab',{name:'Compare',exact:true}).click();
+  await boot(page);await nav(page,'Compare').click();
   await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
   await page.getByLabel('Prompt',{exact:true}).fill('Compare explanations');
   await page.getByRole('button',{name:'Run comparison'}).click();await nav(page,'Settings').click();
@@ -478,9 +478,10 @@ for (const [width,height,theme] of [[1440,900,'dark'],[1000,700,'light'],[800,60
     await capture('storage');
     await nav(page,'Benchmark').click();await expect(page.getByRole('region',{name:'Benchmark status'})).toHaveCount(0);await capture('benchmarks');
     await nav(page,'Compare').click();
-    await expect(page.getByRole('tab',{name:'Compare',exact:true})).toHaveAttribute('aria-selected','true');
+    await expect(page.getByRole('heading',{name:'Compare',exact:true})).toBeVisible();
     await capture('compare');
-    const tab=page.getByRole('tab',{name:'Compare',exact:true});
+    await nav(page,'Explore').click();
+    const tab=page.getByRole('tab',{name:'Find',exact:true});
     await tab.focus();await page.keyboard.press('Home');
     await expect(page.getByRole('tab',{name:'Installed',exact:true})).toBeFocused();
     await page.keyboard.press('ArrowRight');
@@ -742,7 +743,7 @@ test('benchmark setup, progress and partial failure stay clear without reusing o
   await expect(page.getByRole('button',{name:'Run suite',exact:true})).toBeEnabled();
   for(const [width,theme] of [[800,'dark'],[1440,'light']] as const){
     await page.setViewportSize({width,height:900});await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);
-    await page.getByRole('heading',{name:'Benchmarks',exact:true}).scrollIntoViewIfNeeded();
+    await page.getByRole('heading',{name:'Benchmark',exact:true}).scrollIntoViewIfNeeded();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.screenshot({path:test.info().outputPath(`benchmark-failure-${width}-${theme}.png`)});
   }
@@ -864,7 +865,7 @@ test('command palette navigates by keyboard and opens a model',async({page})=>{
   await boot(page);await page.getByRole('button',{name:'Search or run a command'}).click();
   const search=page.getByRole('textbox',{name:'Command palette search'});await expect(search).toBeFocused();
   await search.fill('Benchmark');await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading',{name:'Benchmarks',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Benchmark',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Search or run a command'}).click();await search.fill(catalog[0].name);await page.keyboard.press('Enter');
   await expect(page.getByRole('region',{name:'Model inspector'})).toContainText(catalog[0].name);
   await page.getByRole('button',{name:'Search or run a command'}).click();await expect(search).toBeFocused();await page.keyboard.press('Escape');await expect(search).toHaveCount(0);
@@ -910,7 +911,7 @@ test('update failure offers retry and restart occurs only after successful insta
 
 test('unavailable update endpoint stays silent while the app remains usable',async({page})=>{
   await boot(page,{updateCheckFails:true});await expect(page.getByRole('button',{name:'Update and restart'})).toHaveCount(0);
-  await nav(page,'Benchmark').click();await expect(page.getByRole('heading',{name:'Benchmarks',exact:true})).toBeVisible();
+  await nav(page,'Benchmark').click();await expect(page.getByRole('heading',{name:'Benchmark',exact:true})).toBeVisible();
 });
 
 const llamaArch={architecture:'llama',block_count:16,head_count:32,head_count_kv:8,key_length:64,value_length:64};
@@ -998,7 +999,7 @@ for(const [limit,shown,other] of [[12713115648,/\b4K\b|4,?096/,/\b32K\b|32,?768/
 
 test('comparison runs at the selected context and says when an answer was cut off',async({page})=>{
   await boot(page,{stats:{done_reason:'length'}});await nav(page,'Compare').click();
-  await page.getByLabel('Fit context').selectOption('16384');
+  await page.getByRole('combobox',{name:'Fit context'}).selectOption('16384');
   await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
   await page.getByLabel('Prompt',{exact:true}).fill('A long answer');
   await page.getByRole('button',{name:'Run comparison'}).click();
@@ -2455,5 +2456,35 @@ for (const theme of ['light','dark'] as const) {
       }));
     });
     expect(ratios.filter(r=>r.ratio<4.5)).toEqual([]);
+  });
+}
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('every sidebar item opens the page it names, and old Compare links still work at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page);
+    for(const name of ['Explore','Benchmark','Try','Compare','Storage','Settings']){
+      await nav(page,name).click();
+      await expect(page.getByRole('heading',{level:1})).toHaveText(name);
+      await expect(page.getByRole('navigation',{name:'Tools'}).locator('[aria-current="page"]')).toHaveAccessibleName(name);
+    }
+    await nav(page,'Explore').click();
+    expect((await page.getByRole('tab').allInnerTexts()).map(text=>text.replace(/\W*\d+$/,''))).toEqual(['Installed','Find']);
+
+    // A comparison keeps its models and prompt while Explore is open.
+    await nav(page,'Compare').click();
+    await expect(page.getByRole('tab')).toHaveCount(0);
+    await page.getByLabel('Prompt',{exact:true}).fill('Still here');
+    await page.screenshot({path:test.info().outputPath('compare-page-'+width+'-'+theme+'.png')});
+    await nav(page,'Explore').click();
+
+    // The command palette still asks for Compare as a part of Explore.
+    await page.getByRole('button',{name:'Search or run a command'}).click();
+    await page.getByRole('textbox',{name:'Command palette search'}).fill('Run a comparison');await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading',{level:1})).toHaveText('Compare');
+    await expect(page.getByLabel('Prompt',{exact:true})).toHaveValue('Still here');
+    await nav(page,'Explore').click();
+    await expect(page.getByRole('tab',{name:/^Installed/})).toHaveAttribute('aria-selected','true');
   });
 }
