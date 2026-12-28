@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { LibraryModel } from "../types";
 import { useModels } from "../lib/useModels";
-import { onDisk, useStorageScan } from "../lib/useStorageScan";
+import { onDisk, useFreedBytes, useStorageScan } from "../lib/useStorageScan";
 import { formatBytes } from "../lib/format";
 import { getLastUsed, isStale, STALE_DAYS } from "../lib/lastUsed";
 import { PageHeader, GhostButton } from "./PageHeader";
@@ -62,11 +62,9 @@ export function StoragePage() {
 
   const totalBytes = rows.reduce((sum, r) => sum + (r.model.size_bytes ?? 0), 0);
   const staleRows = rows.filter((r) => r.stale);
-  // Nominal sum, not blob-aware: a stale model whose blobs are also referenced
-  // by a kept model would actually free less than this on removal. Doing that
-  // right needs a per-model blob-digest join against `scan`, a second feature
-  // on top of the aggregate scan below — deferred, not silently wrong-by-design.
-  const reclaimBytes = staleRows.reduce((sum, r) => sum + (r.model.size_bytes ?? 0), 0);
+  // Files a kept model also uses stay on disk, so only the rest counts. Full sizes if the store can't say.
+  const freed = useFreedBytes(staleRows.map((r) => r.model.id), scan);
+  const reclaimBytes = freed ?? staleRows.reduce((sum, r) => sum + (r.model.size_bytes ?? 0), 0);
 
   // Disk map: one segment per model family, largest first.
   const diskMap = useMemo<Segment[]>(() => {

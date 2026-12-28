@@ -7,7 +7,7 @@
 //! pull, a removal race) are the one thing safe to reclaim beyond what
 //! `Registry::remove` already does.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use anchor_core::{StorageBlob, StorageScan};
@@ -120,6 +120,50 @@ fn scan_at(root: &Path) -> std::io::Result<StorageScan> {
         orphaned_bytes,
         unreadable_manifests,
     })
+}
+
+/// Bytes that removing `models` would free: files no other manifest points at.
+/// `None` when the store doesn't hold every one of them, such as with a remote server.
+pub fn freed_by_removing(models: &[String]) -> std::io::Result<Option<u64>> {
+    let Some(root) = models_root() else { return Ok(None) };
+    let manifests = root.join("manifests");
+    if !manifests.is_dir() {
+        return Ok(None);
+    }
+    let (mut removed, mut kept) = (HashSet::new(), HashSet::new());
+    let mut found = 0;
+    walk_files(&manifests, &mut |path| {
+        let Some(m) = std::fs::read_to_string(path).ok().and_then(|t| serde_json::from_str::<Manifest>(&t).ok()) else {
+            return;
+        };
+        let selected = path.strip_prefix(&manifests).is_ok_and(|p| models.contains(&model_name(p)));
+        found += usize::from(selected);
+        let set = if selected { &mut removed } else { &mut kept };
+        set.extend(m.config.into_iter().chain(m.layers).map(|l| l.digest));
+    })?;
+    if found < models.len() {
+        return Ok(None);
+    }
+    let blobs = root.join("blobs");
+    Ok(Some(
+        removed
+            .difference(&kept)
+            .filter_map(|digest| std::fs::metadata(blobs.join(digest.replacen(':', "-", 1))).ok())
+            .map(|m| m.len())
+            .sum(),
+    ))
+}
+
+/// The name `/api/tags` gives a manifest: `registry.ollama.ai/library/qwen/4b` is `qwen:4b`.
+fn model_name(manifest: &Path) -> String {
+    let path = manifest.to_string_lossy();
+    let name = path
+        .strip_prefix("registry.ollama.ai/")
+        .map_or(&*path, |p| p.strip_prefix("library/").unwrap_or(p));
+    match name.rsplit_once('/') {
+        Some((model, tag)) => format!("{model}:{tag}"),
+        None => name.to_string(),
+    }
 }
 
 /// Recursively visits every file under `dir`, calling `f` on each. Manifests

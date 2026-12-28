@@ -68,6 +68,7 @@ Open **Explore** to browse a curated catalog (filter by name, publisher or use c
 - **Context that fits.** Each model shows the largest context that still runs fully on the GPU, from the same memory estimate.
 - **Early rules.** Checks whether an installed Ollama model still follows rules given at the start of a chat after about 1K, 6K and 13K tokens of other talk.
 - **Model table.** Shows each installed model's saved tool-call result and 16K wait next to its size, fit and speed, sorts by either, and says when a result is out of date.
+- **New models.** Says when a model new to Ollama's library fits this Mac. It looks once a day, and you can turn it off in Settings.
 - **Use from other apps.** Copyable `ollama run`, OpenAI-compatible base URL and a `curl` snippet for any installed model.
 
 How the checks and copies work, and their limits: [Checking and comparing models](docs/model-tools.md).
@@ -252,10 +253,8 @@ Conventions worth knowing before contributing:
 Items, not promises with dates:
 
 - **A guided first run**: hardware profile, Ollama check, and a first model chosen to fit the machine.
-- **A community benchmark leaderboard.** The schema is ready (`source`/`synced_at` on every run) but there is no results server yet, so comparisons are local-only.
-- **Publishing controls** for what a shared benchmark run includes.
 - **Importing models from Hugging Face** straight from a repo.
-- **Windows and Linux** support, and **more inference engines** starting with direct llama.cpp.
+- **More inference engines**, starting with direct llama.cpp.
 - **Compact density controls** in chat.
 
 ## License

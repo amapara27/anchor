@@ -13,6 +13,7 @@ Memory fit and speed don't tell you everything about a local model. This page co
 | [Tool-call check](#tool-call-check) | Can a coding agent rely on this model's tool calls? | **Explore**, an installed model, **Tool calls** |
 | [Long prompts](#long-prompts) | How long until it answers when the prompt is long? | **Explore**, an installed model, **Long prompts** |
 | [Early rules](#early-rules) | Does this model still follow my instructions late in a long chat? | **Explore**, an installed model, **Early rules** |
+| [New models](#new-models) | Is there a new model I can run? | **Explore**, **Installed** |
 | [Larger-context copy](#larger-context-copy) | Why does another app cut my prompts? | **Explore**, an installed model, **Use from other apps** |
 | [Prompt cache limit](#prompt-cache-limit) | Why does Ollama's memory keep growing? | Automatic |
 
@@ -134,6 +135,17 @@ The last two rows are the same model. Q2_K is compressed much harder, and that i
 - The rules are short and clear, and the filler is bland. A real chat with changing subjects or conflicting instructions can be harder.
 - It stops at about 13K tokens, so it says nothing about longer chats.
 
+## New models
+
+When a model that is new to Ollama's library fits this Mac, one line at the top of **Installed** says so. **See it** opens it in **Find**; with several, **See them** lists them. **Dismiss** hides those models for good.
+
+**How it works.** At most once a day, when you open **Explore**, Anchor reads Ollama's public library page and compares the names with the ones it has seen. The first time it only records them. A model is mentioned when at least one of its sizes fits or is tight at the context picked at the top of Explore. Embedding and cloud-only models are left out. Nothing about you or your models is sent.
+
+**What to keep in mind.**
+- "New" means new to the list, not newly trained. New sizes of a model already listed aren't mentioned.
+- The fit is an estimate from the published download size, and it says nothing about how good a model is.
+- To stop the check, turn off **Check for new models once a day** in **Settings**, **Privacy & sharing**.
+
 ## Larger-context copy
 
 *Context* is how much text a model can take into account at once. Other apps often don't ask Ollama for a size, so they get its default, and a longer prompt is cut without an error. **Create** `model-32k` makes a copy of the model that always loads with the context picked at the top of Explore. Choose the copy's name in the other app.
@@ -144,7 +156,7 @@ The last two rows are the same model. Q2_K is compressed much harder, and that i
 - A larger context needs more memory while the model is loaded. Anchor warns you when it doesn't fit, but still lets you create the copy.
 - The copy's own page still shows Ollama's default context, not the one it was made with.
 - If you update the original later, the copy keeps the old weights. Remove it and create it again.
-- Storage counts shared files once under **On disk**, but each model's own size is shown in full.
+- Storage counts shared files once under **On disk**, but each model's own size is shown in full. **Not used in Anchor** counts only what removing those models would free.
 
 ## Prompt cache limit
 

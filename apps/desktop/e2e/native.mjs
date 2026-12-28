@@ -48,6 +48,8 @@ const server=createServer(async(req,res)=>{
     if(!chat && body.keep_alive===0 && body.prompt===''){if(othersModel?.name===body.model)othersModel=null;else resident=null;promptCache.unload();return json({done:true});}
     resident={name:body.model,digest:models.find(m=>m.name===body.model)?.digest,size:2*1024**3,context_length:body.options?.num_ctx??4096};
     const loaded=resident;
+    // A check's turn isn't streamed: as with Ollama, nothing comes back until the answer is whole.
+    if(chat&&body.stream===false){await new Promise(r=>setTimeout(r,slow?10000:35));if(!res.destroyed)json({message:{content:'ok'},done:true});return;}
     const prompt=promptCache.evaluate(body.model+':'+(body.options?.num_ctx??4096),body.prompt??JSON.stringify(body.messages));
     const text='Native fixture answer for '+body.model;
     await new Promise(r=>setTimeout(r,prompt.uncached*0.02));
@@ -382,6 +384,20 @@ try{
   const unloaded=requests.slice(beforeQuit).filter(r=>r.url==='/api/generate'&&r.body.keep_alive===0&&r.body.prompt==='').map(r=>r.body.model);
   assert.deepEqual(unloaded,[catalog[0].id],'quitting unloads what Anchor loaded and nothing else');
   assert.equal(othersModel?.name,'someone-else:7b');
+
+  checkpoint('quit-during-a-check-unloads-its-model');
+  child=launch();await openSession();
+  slow=true;
+  const beforeCheck=requests.length;
+  await execute('window.__check=window.__TAURI_INTERNALS__.invoke("check_rules",{model:'+JSON.stringify(catalog[0].id)+',onEvent:'+JSON.stringify(onEvent)+'}).catch(String);return true;');
+  await wait(()=>requests.slice(beforeCheck).some(r=>r.url==='/api/chat'),'the check is waiting for an answer');
+  assert.equal(resident?.name,catalog[0].id);
+  const quitAt=Date.now();
+  session=null;await quitApp(child);
+  assert(Date.now()-quitAt<5000,'quitting does not wait for the answer');
+  assert.equal(resident,null,'the checked model is unloaded');
+  assert.equal(othersModel?.name,'someone-else:7b');
+  slow=false;
 
   // Anchor starts and owns its server here: a stand-in `ollama` on its own port and data directory.
   const managedDir=path.join(scratch,'managed'),pidFile=path.join(managedDir,'fake-ollama.pid'),fakeBinary=path.join(managedDir,'ollama');

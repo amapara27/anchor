@@ -202,6 +202,10 @@ async fn list_library(
     app: AppHandle,
     refresh: Option<bool>,
 ) -> Result<Vec<anchor_hub::library::LibraryEntry>, String> {
+    // Native tests never contact ollama.com.
+    if cfg!(feature = "native-e2e") {
+        return Ok(Vec::new());
+    }
     let max_age = if refresh.unwrap_or(false) { 0 } else { LIBRARY_MAX_AGE_MS };
     registry(&app)?
         .library(max_age, now_ms())
@@ -638,6 +642,15 @@ async fn remove_model(app: AppHandle, id: String) -> Result<(), String> {
 #[tauri::command]
 async fn scan_storage() -> Result<Option<StorageScan>, String> {
     tauri::async_runtime::spawn_blocking(anchor_hub::storage::scan)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+/// What removing these models would free, for Storage's "Not used in Anchor".
+#[tauri::command]
+async fn storage_freed(models: Vec<String>) -> Result<Option<u64>, String> {
+    tauri::async_runtime::spawn_blocking(move || anchor_hub::storage::freed_by_removing(&models))
         .await
         .map_err(|e| e.to_string())?
         .map_err(|e| e.to_string())
@@ -1144,6 +1157,7 @@ pub fn run() {
             running_models,
             remove_model,
             scan_storage,
+            storage_freed,
             get_hardware_profile,
             refresh_hardware_profile,
             get_server_status,

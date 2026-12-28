@@ -34,6 +34,20 @@ export function useStorageScan(installed = "") {
   return { scan, loading, error, refresh };
 }
 
+/** What removing these models would free; `null` until known, or when the store can't say. */
+export function useFreedBytes(models: string[], scan: StorageScan | null) {
+  const key = JSON.stringify(models);
+  const [freed, setFreed] = useState<{ key: string; bytes: number | null }>({ key: "", bytes: null });
+  useEffect(() => {
+    let live = true;
+    invoke<number | null>("storage_freed", { models: JSON.parse(key) })
+      .then((bytes) => live && setFreed({ key, bytes }))
+      .catch(() => {});
+    return () => { live = false; };
+  }, [key, scan]);
+  return freed.key === key ? freed.bytes : null;
+}
+
 /** Disk used by these model sizes, counting files that several models share once. */
 export function onDisk(sizes: number, scan: StorageScan | null) {
   return Math.max(0, sizes - (scan?.dedup_savings_bytes ?? 0));

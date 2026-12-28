@@ -5,6 +5,7 @@ import { TRIAL_PRESET, usePresets } from "../lib/usePresets";
 import { useHardwareProfile } from "../lib/useHardwareProfile";
 import { useServerStatus } from "../lib/useServerStatus";
 import { useTheme, type ThemePref } from "../lib/useTheme";
+import { useNewModelsSwitch } from "../lib/useNewModels";
 import { formatBytes, formatContext } from "../lib/format";
 import { PageHeader, GhostButton, PrimaryButton } from "./PageHeader";
 import { Select } from "./ui/Select";
@@ -549,6 +550,7 @@ function Tile({ label, value, sub }: { label: string; value: string; sub?: strin
 }
 
 function PrivacyPanel() {
+  const [checkNew, setCheckNew] = useNewModelsSwitch();
   return (
     <SectionCard
       title="Privacy & sharing"
@@ -564,6 +566,14 @@ function PrivacyPanel() {
           <dd className="text-fg">A local SQLite file you can delete</dd>
         </div>
       </dl>
+      <label className="flex cursor-pointer items-start gap-3 text-[13px]">
+        <input type="checkbox" role="switch" checked={checkNew} onChange={(e) => setCheckNew(e.target.checked)}
+          aria-label="Check for new models once a day" className="mt-0.5 size-[14px] cursor-pointer" />
+        <span className="flex flex-col gap-0.5">
+          <span className="text-fg">Check for new models once a day</span>
+          <span className="text-[11.5px] text-fg-subtle">Anchor reads Ollama's public library page. Nothing about you or your models is sent.</span>
+        </span>
+      </label>
     </SectionCard>
   );
 }

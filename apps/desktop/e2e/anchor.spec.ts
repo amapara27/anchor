@@ -14,7 +14,7 @@ test.afterEach(({page}) => { expect(pageErrors.get(page) ?? [], 'uncaught render
 
 // Browser-side Tauri transport double: the real React app and real Channel reducer
 // run unchanged. Backend HTTP/SQLite behavior is checked by cargo tests separately.
-async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: boolean; updateNeedsMacos?: boolean; updateCheckFails?: boolean; fitCase?: any; empty?: boolean; emptyMlx?: boolean; fullCatalog?: boolean; noDecode?: boolean; offline?: boolean; failDownload?: boolean; measurements?: boolean; variants?: boolean; failNative?: boolean; hardware?: any; installed?: any[]; stats?: any; measured?: number; residentBytes?: number; missing?: 'cached'|'empty'} = {}) {
+async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: boolean; updateNeedsMacos?: boolean; updateCheckFails?: boolean; fitCase?: any; empty?: boolean; emptyMlx?: boolean; fullCatalog?: boolean; noDecode?: boolean; offline?: boolean; failDownload?: boolean; measurements?: boolean; variants?: boolean; failNative?: boolean; hardware?: any; library?: any[]; installed?: any[]; stats?: any; measured?: number; residentBytes?: number; missing?: 'cached'|'empty'} = {}) {
   await page.addInitScript(({catalog, mlxCatalog, options}) => {
     const w = window as any;
     let sequence = 0;
@@ -57,9 +57,9 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
         state.calls.push({cmd,args});
         switch(cmd) {
           case 'list_catalog': return catalog;
-          case 'list_library': return [{name:'fixture-library',description:'Public download-size fixture',capabilities:[],sizes:['8b'],pulls:1,tag_count:1,updated:'today'}];
+          case 'list_library': return state.library ?? options.library ?? [{name:'fixture-library',description:'Public download-size fixture',capabilities:[],sizes:['8b'],pulls:1,tag_count:1,updated:'today'}];
           case 'library_tags': return options.variants ? [['8b','q4','4.9GB'],['8b-instruct-q4_K_M','q4','4.9GB'],['8b-instruct-q8_0','q8','8.5GB'],['8b-instruct-fp16','f16','16GB'],['8b-instruct-q3_K_S','q3','3.7GB'],['8b-text-q4_K_M','t4','4.9GB'],['70b','70','43GB']]
-            .map(([tag,digest,size])=>({tag:args.name+':'+tag,digest,size,context:'128K',modality:'text'})) : [{tag:'fixture-library:8b',digest:'build',size:'4.9GB',context:'128K',modality:'text'}];
+            .map(([tag,digest,size])=>({tag:args.name+':'+tag,digest,size,context:'128K',modality:'text'})) : options.library ? [{tag:args.name+':'+args.name.split('-')[1],digest:'build',size:args.name.endsWith('-400b')?'240GB':'4.9GB',context:'128K',modality:'text'}] : [{tag:'fixture-library:8b',digest:'build',size:'4.9GB',context:'128K',modality:'text'}];
           case 'tag_arch': return models[0].arch;
           case 'list_models': if(state.offline) throw 'Ollama is not reachable'; if(state.missing==='empty') throw "Ollama isn't installed (or couldn't be found). Install it from https://ollama.com to manage local models."; return state.models;
           case 'get_hardware_profile': case 'refresh_hardware_profile': return hardware;
@@ -195,6 +195,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           }
           case 'stop_benchmark':state.benchStop=true;return;
           case 'scan_storage':return {root:'/test/models',blobs_bytes:3*1024**3,manifests_bytes:100,orphaned_bytes:0,dedup_savings_bytes:state.models.filter((m:any)=>m.num_ctx).reduce((n:number,m:any)=>n+m.size_bytes,0),orphaned_blobs:[],unreadable_manifests:0};
+          case 'storage_freed': return args.models.length*1024**2;
           case 'unload_model': return;
           case 'plugin:updater|check': if(options.updateCheckFails)throw 'fixture endpoint unavailable';return options.availableUpdate?{rid:42,currentVersion:'1.0.0',version:'1.0.1',body:'Fixture update',rawJson:{minimum_system_version:'15.0'}}:null;
           case 'os_supports': return args.minimum==='15.0'&&!options.updateNeedsMacos;
@@ -1376,3 +1377,66 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(page.getByRole('region',{name:'Benchmark status'})).toContainText(/Load \d+\.\d s/);
   });
 }
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('new library models that fit are mentioned, opened in Find and dismissed for good at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    // An earlier check saw only the old model.
+    await page.addInitScript(theme=>{
+      localStorage.setItem('anchor.theme',theme);
+      if(!localStorage.getItem('anchor.newModels'))localStorage.setItem('anchor.newModels',JSON.stringify({seen:['old-8b'],listed:1}));
+    },theme);
+    // The fixture reads a name's size from its suffix.
+    const entry=(name:string,capabilities:string[]=[])=>({name,description:'New '+name,capabilities,sizes:[name.split('-')[1]],pulls:1,tag_count:1,updated:'today'});
+    const library=[entry('old-8b'),entry('qwen4-9b'),entry('tiny5-2b'),entry('huge-400b'),entry('embed-1b',['embedding'])];
+    await boot(page,{library});
+    const notice=page.getByRole('status',{name:'New models'});
+    await expect(notice).toContainText("2 new models in Ollama's library fit this Mac.");
+    await notice.getByRole('button',{name:'See them'}).click();
+    await expect(notice.getByRole('listitem')).toHaveText(['qwen4-9b:9b','tiny5-2b:2b']);
+    await page.screenshot({path:test.info().outputPath('new-models-'+width+'-'+theme+'.png')});
+    await notice.getByRole('button',{name:'Dismiss'}).click();
+    await expect(notice).toHaveCount(0);
+
+    // A day later only the next new model is mentioned.
+    const later=async(list:any[])=>{
+      await nav(page,'Settings').click();
+      await page.evaluate(list=>{
+        (window as any).__e2e.library=list;
+        localStorage.setItem('anchor.newModels',JSON.stringify({...JSON.parse(localStorage.getItem('anchor.newModels')!),checkedMs:0}));
+      },list);
+      await nav(page,'Explore').click();
+    };
+    // A much shorter list means the page changed, so it is ignored.
+    await later([entry('odd-3b')]);
+    await expect.poll(()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='list_library').length)).toBe(2);
+    await expect(notice).toHaveCount(0);
+    expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('anchor.newModels')!).seen)).not.toContain('odd-3b');
+    await later([...library,entry('next-7b')]);
+    await expect(notice).toContainText("New in Ollama's library: next-7b:7b fits this Mac.");
+    await notice.getByRole('button',{name:'See it'}).click();
+    await expect(page.getByRole('tab',{name:'Find'})).toHaveAttribute('aria-selected','true');
+    await expect(page.getByRole('region',{name:'Model inspector'})).toContainText('next-7b:7b');
+
+    // Off: no line and no reading of the library.
+    await nav(page,'Settings').click();
+    await page.getByRole('button',{name:'Privacy & sharing'}).click();
+    const toggle=page.getByRole('switch',{name:'Check for new models once a day'});
+    await expect(toggle).toBeChecked();
+    await toggle.uncheck();
+    await page.screenshot({path:test.info().outputPath('new-models-setting-'+width+'-'+theme+'.png')});
+    const reads=()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='list_library').length);
+    const before=await reads();
+    await later([...library,entry('next-7b'),entry('last-7b')]);
+    await page.getByRole('tab',{name:/Installed/}).click();
+    await expect(page.getByLabel('Installed model list')).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    expect(await reads()).toBe(before);
+  });
+}
+
+test('the first look at the library only records it',async({page})=>{
+  await boot(page);
+  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('anchor.newModels')??'{}').seen)).toEqual(['fixture-library']);
+  await expect(page.getByRole('status',{name:'New models'})).toHaveCount(0);
+});
