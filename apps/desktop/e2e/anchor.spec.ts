@@ -39,7 +39,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
     const savedMlx: string[] = JSON.parse(localStorage.getItem('anchor.mlx-models')??'[]');
     const restoredMlx = mlxCatalog.filter((m:any)=>savedMlx.includes('/local/'+m.id.replaceAll('/','--'))).map((m:any)=>({name:m.id,path:'/local/'+m.id.replaceAll('/','--')}));
     const state = w.__e2e = {updateFail:true,models:options.empty?[]:models,calls:[] as any[],conversations:[] as any[],messages:{} as any,
-      runs:[] as any[],sessions:[] as any[],mlxReports:[] as any[],mlxRows:[] as any[],mlxModels:options.emptyMlx?restoredMlx:[{name:'MLX Llama checkpoint',path:'/local/mlx-llama'}],mlxDownloadStop:false,mlxDownloadFail:false,version:'0.12',chatStop:false,compareStop:false,benchStop:false,benchFail:false,offline:options.offline??false,missing:options.missing??null,stats,presets:[{id:'default',name:'Default',system:null,num_ctx:null,temperature:null,top_p:null,model:null,created_ms:0}]};
+      runs:[] as any[],sessions:[] as any[],mlxReports:[] as any[],mlxRows:[] as any[],mlxModels:options.emptyMlx?restoredMlx:[{name:'MLX Llama checkpoint',path:'/local/mlx-llama'}],mlxDownloadStop:false,mlxDownloadFail:false,version:'0.12',hold:false,failChat:'',failDownload:options.failDownload,chatStop:false,compareStop:false,benchStop:false,benchFail:false,offline:options.offline??false,missing:options.missing??null,stats,presets:[{id:'default',name:'Default',system:null,num_ctx:null,temperature:null,top_p:null,model:null,created_ms:0}]};
     const runFor = (model: string) => ({id:'run-'+Date.now(),model_name:model,model_digest:model,hw:{...hardware,key:'test'},
       quant:'Q8_0',suite_id:'anchor-scenarios',suite_version:6,prompt_id:'balanced',prompt_version:2,prompt_tokens:896,
       gen_tokens:1024,num_ctx:2048,repeats:1,decode_tps_median:options.noDecode?null:options.measurements?21:32,prefill_tps_median:options.measurements?1000:200,ttft_ms_median:options.measurements?80:100,
@@ -86,6 +86,10 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'run_chat': {
             state.chatStop=false;
             const id=args.conversationId;
+            // As in the backend, waiting for another run and failing to start both come before the message is saved.
+            while(state.hold) await sleep(20);
+            if(state.failChat) throw state.failChat;
+            if(state.chatStop) {emit(args.onEvent,{kind:'result',response:'',thinking:'',stats:{}});return;}
             state.messages[id].push({id:'user',role:'user',content:args.content,thinking:null,stats_json:null,created_ms:Date.now()});
             emit(args.onEvent,{kind:'loading',model:args.model}); await sleep(150);
             if(options.longChat) { for(let i=0;!state.chatStop;i++){ emit(args.onEvent,{kind:'token',text:'Paragraph '+i+': '+('Streaming text for reading. '.repeat(20))+'\n\n'});await sleep(80); } }
@@ -96,8 +100,10 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'stop_chat': state.chatStop=true;return;
           case 'download_model': {
             emit(args.onEvent,{status:'downloading',total:100,completed:10});await sleep(args.id.startsWith('hf.co/')?1200:400);
-            if(options.failDownload) throw 'Download failed: connection lost';
-            if(state.calls.some((c:any)=>c.cmd==='cancel_download'&&c.args.id===args.id)) throw 'cancelled';
+            const cancelled=()=>state.calls.some((c:any)=>c.cmd==='cancel_download'&&c.args.id===args.id);
+            while(state.hold&&!cancelled()) await sleep(20);
+            if(state.failDownload) throw 'connection lost';
+            if(cancelled()) throw 'cancelled';
             // Ollama reports no quant for Hugging Face downloads.
             const p=catalog.find((p:any)=>p.id===args.id);state.models.push({...models[0],...(p?{id:p.id,name:p.name}:{id:args.id,name:args.id,quantization:'unknown'})});return;
           }
@@ -209,6 +215,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'latest_measurements': return Object.values(Object.fromEntries(state.runs.filter(current).map((r:any)=>[r.model_name,r])));
           case 'run_benchmark': {
             state.benchStop=false;emit(args.onEvent,{kind:'status',message:'Warming up'});
+            while(state.hold) await sleep(20);
             if(state.benchFail) {
               const row={...runFor(args.model),id:'partial-'+Date.now(),prompt_id:'classify',prompt_tokens:768,gen_tokens:32,num_ctx:1024,decode_tps_median:null};
               emit(args.onEvent,{kind:'scenario_started',scenario_id:'classify',num_ctx:1024,index:1,total:9});
@@ -308,7 +315,7 @@ test('Find suggestions use installed metadata, filter and keyboard selection',as
   await page.getByLabel('Filter suggested models').fill(catalog[0].name);
   await expect(page.getByRole('button',{name:'Inspect '+catalog[2].name,exact:true})).toHaveCount(0);
   const result=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true});
-  await expect(result).toContainText('Q8_0');await result.focus();await page.keyboard.press('Enter');
+  await expect(page.locator('.row-item').filter({has:result})).toContainText('Q8_0');await result.focus();await page.keyboard.press('Enter');
   await expect(page.getByRole('region',{name:'Model inspector'})).toBeVisible();
 });
 
@@ -856,7 +863,7 @@ for(const c of fitCases){
 test('command palette navigates by keyboard and opens a model',async({page})=>{
   await boot(page);await page.getByRole('button',{name:'Search or run a command'}).click();
   const search=page.getByRole('textbox',{name:'Command palette search'});await expect(search).toBeFocused();
-  await search.fill('Go to Benchmarks');await page.keyboard.press('Enter');
+  await search.fill('Benchmark');await page.keyboard.press('Enter');
   await expect(page.getByRole('heading',{name:'Benchmarks',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Search or run a command'}).click();await search.fill(catalog[0].name);await page.keyboard.press('Enter');
   await expect(page.getByRole('region',{name:'Model inspector'})).toContainText(catalog[0].name);
@@ -1616,7 +1623,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(fast).toContainText('Installed');
     await picks.screenshot({path:test.info().outputPath('model-picks-'+width+'-'+theme+'.png')});
     // The same model in the full list offers it too, at the context picked in the header.
-    await page.getByRole('button',{name:'Inspect Gemma 4 E4B',exact:true}).getByRole('button',{name:'Try Gemma 4 E4B',exact:true}).click();
+    await page.locator('.row-item').filter({has:page.getByRole('button',{name:'Inspect Gemma 4 E4B',exact:true})}).getByRole('button',{name:'Try Gemma 4 E4B',exact:true}).click();
     const message=page.getByRole('textbox',{name:'Message',exact:true});
     await expect(message).toBeFocused();
     await expect(page.getByRole('combobox',{name:'Inference preset'})).toContainText('4K context');
@@ -1690,7 +1697,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await box.fill(link);
     await page.getByRole('button',{name:'Show versions',exact:true}).click();
     const list=page.getByRole('region',{name:'Hugging Face versions'});
-    const row=(file:string)=>list.getByRole('button',{name:'Inspect '+file,exact:true});
+    const row=(file:string)=>list.locator('.row-item').filter({has:page.getByRole('button',{name:'Inspect '+file,exact:true})});
     const [q4,tiny,q8,f32]=['Acme-7B-Instruct-Q4_K_M.gguf','Acme-7B-Tiny-draft.gguf','Acme-7B-Instruct-Q8_0.gguf','Acme-7B-Instruct-F32.gguf'];
     await expect(list).toContainText('196,077 downloads in 30 days · License: apache-2.0 · Updated Oct 8, 2026');
     await expect(page.getByRole('alert')).toHaveCount(0);
@@ -2007,5 +2014,337 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(sets.getByLabel('Set name')).toBeFocused();
     await activity.getByRole('button',{name:'Judge it'}).click();
     await expect(prompt(1)).toBeFocused();await expect(activity).toHaveCount(0);
+  });
+}
+
+/** Contrast of the focus ring on a control against the page, or 0 without one. */
+const ringContrast=(control:Locator)=>control.evaluate(el=>{
+  const css=getComputedStyle(el);
+  const shadow=[...css.boxShadow.matchAll(/([a-z]+\([^)]*\)) 0px 0px 0px ([\d.]+)px/g)].find(m=>Number(m[2])>0)?.[1];
+  const ring=css.outlineStyle!=='none'&&parseFloat(css.outlineWidth)>0?css.outlineColor:shadow;
+  if(!ring) return 0;
+  const context=Object.assign(document.createElement('canvas'),{width:1,height:1}).getContext('2d')!;
+  // Painted over the page, so a see-through ring counts as it looks.
+  const luminance=(...colors:string[])=>{
+    for(const color of colors){context.fillStyle=color;context.fillRect(0,0,1,1);}
+    const [r,g,b]=Array.from(context.getImageData(0,0,1,1).data,v=>v/255).map(v=>v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4);
+    return 0.2126*r+0.7152*g+0.0722*b;
+  };
+  const page=getComputedStyle(document.body).backgroundColor,[a,b]=[luminance(page),luminance(page,ring)];
+  return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
+});
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  const start=async(page:Page,options:Parameters<typeof boot>[1]={})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,options);
+  };
+  const shot=(page:Page,name:string)=>page.screenshot({path:test.info().outputPath(name+'-'+width+'-'+theme+'.png')});
+  const set=(page:Page,change:Record<string,unknown>)=>page.evaluate(change=>{Object.assign((window as any).__e2e,change);},change);
+  const inspectButton=(scope:Page|Locator,name:string)=>scope.getByRole('button',{name:'Inspect '+name,exact:true});
+
+  test('a failed download says so and offers a way on wherever it shows at '+width,async({page})=>{
+    await start(page,{failDownload:true});
+    const failed='Download failed: connection lost',model=catalog[2];
+    const activity=page.getByRole('status',{name:'Activity'}),inspector=page.getByRole('region',{name:'Model inspector'});
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    await page.getByRole('button',{name:'Download '+model.name,exact:true}).click();
+    const row=page.locator('.row-item').filter({has:inspectButton(page,model.name)});
+    await expect(row.getByRole('alert')).toContainText(failed);
+    await inspectButton(page,model.name).click();
+    await expect(inspector.getByRole('alert')).toContainText(failed);
+    await expect(inspector).not.toContainText('Downloading…');
+    await expect(inspector.getByRole('progressbar')).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await shot(page,'download-failed-inspector');
+
+    // The bottom bar follows you, so it can be dismissed from any page.
+    await nav(page,'Settings').click();
+    await expect(activity).toContainText(failed);
+    await activity.getByRole('button',{name:'Dismiss',exact:true}).click();
+    await expect(activity).toHaveCount(0);
+    await nav(page,'Explore').click();
+    await expect(inspector.getByRole('alert')).toHaveCount(0);
+
+    await inspector.getByRole('button',{name:/^Download · /}).click();
+    await expect(inspector.getByRole('alert')).toContainText(failed);
+    await set(page,{failDownload:false,hold:true});
+    await inspector.getByRole('button',{name:'Try again',exact:true}).click();
+    await expect(inspector).toContainText('Downloading…');
+    await expect(inspector.getByRole('alert')).toHaveCount(0);
+    await set(page,{hold:false});
+    await expect(inspector.getByRole('button',{name:'Try model',exact:true})).toBeVisible();
+
+    // A version in the library dialog.
+    await set(page,{failDownload:true});
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    await page.getByRole('button',{name:'Ollama library',exact:true}).click();
+    await page.getByRole('button',{name:/^fixture-library/}).click();
+    const versions=page.getByRole('dialog',{name:'fixture-library tags'});
+    await versions.getByRole('button',{name:'Pull',exact:true}).click();
+    await expect(versions.getByRole('alert')).toContainText(failed);
+    await expect(versions.getByText('10%',{exact:true})).toHaveCount(0);
+    await shot(page,'download-failed-library');
+    await versions.getByRole('button',{name:'Dismiss',exact:true}).click();
+    await expect(versions.getByRole('alert')).toHaveCount(0);
+
+    // A download can be cancelled from the inspector.
+    await set(page,{hold:true});
+    await inspectButton(versions,'fixture-library:8b').click();
+    await inspector.getByRole('button',{name:/^Download · /}).click();
+    await expect(inspector).toContainText('Downloading…');
+    await shot(page,'download-running-inspector');
+    await set(page,{failDownload:false});
+    await inspector.getByRole('button',{name:'Cancel download',exact:true}).click();
+    await expect(inspector.getByRole('button',{name:/^Download · /})).toBeVisible();
+    await expect(activity).toHaveCount(0);
+    await set(page,{hold:false,failDownload:true});
+
+    // Hugging Face used to show its own version of this.
+    await page.getByRole('button',{name:'Hugging Face',exact:true}).click();
+    await page.getByLabel('Paste a Hugging Face link or name').fill('acme/Acme-7B-Instruct-GGUF');
+    await page.getByRole('button',{name:'Show versions',exact:true}).click();
+    const file='Acme-7B-Instruct-Q4_K_M.gguf',list=page.getByRole('region',{name:'Hugging Face versions'});
+    await list.getByRole('button',{name:'Download '+file,exact:true}).click();
+    const alert=list.locator('.row-item').filter({has:inspectButton(page,file)}).getByRole('alert');
+    await expect(alert).toContainText(failed);
+    await expect(alert.getByRole('button')).toHaveText(['Try again','Dismiss']);
+  });
+
+  test('a message that was not sent comes back with the reason at '+width,async({page})=>{
+    await start(page);
+    await nav(page,'Try').click();
+    const main=page.locator('main:visible'),box=page.getByRole('textbox',{name:'Message',exact:true}),send=page.getByRole('button',{name:'Send message'});
+    const reason='Another Anchor command is using a model.';
+    await set(page,{failChat:reason});
+    await box.fill('Why is the sky blue?');await send.click();
+    await expect(main.getByRole('alert')).toHaveText(reason);
+    await expect(main.getByText('Try your local model',{exact:true})).toBeVisible();
+    await expect(box).toHaveValue('Why is the sky blue?');
+    const [alertBox,messageBox]=[await main.getByRole('alert').boundingBox(),await box.boundingBox()];
+    expect(alertBox!.y+alertBox!.height).toBeLessThanOrEqual(messageBox!.y);
+    await shot(page,'chat-failed');
+
+    // It never replaces something typed since.
+    await set(page,{hold:true});
+    await send.click();
+    await expect(main.getByRole('alert')).toHaveCount(0);
+    await expect(box).toHaveValue('');
+    await box.fill('Something new');
+    await set(page,{hold:false});
+    await expect(main.getByRole('alert')).toHaveText(reason);
+    await expect(box).toHaveValue('Something new');
+
+    // Once it works, the message stays in the chat and the box stays empty.
+    await set(page,{failChat:''});
+    await send.click();
+    await expect(main.getByText('A useful local answer.',{exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Regenerate'})).toBeVisible();
+    await expect(main.getByRole('alert')).toHaveCount(0);
+    await expect(box).toHaveValue('');
+  });
+
+  test('a message behind another run says what it waits for at '+width,async({page})=>{
+    await start(page);
+    await set(page,{hold:true});
+    await nav(page,'Benchmark').click();
+    await page.getByRole('button',{name:'Run suite',exact:true}).click();
+    await nav(page,'Try').click();
+    const main=page.locator('main:visible'),box=page.getByRole('textbox',{name:'Message',exact:true});
+    const waiting=main.getByText('Waiting for the benchmark to finish');
+    await box.fill('Are you there?');await page.getByRole('button',{name:'Send message'}).click();
+    // Under the message and in the composer.
+    await expect(waiting).toHaveCount(2);
+    await expect(main.getByText(/generating/)).toHaveCount(0);
+    await shot(page,'chat-waiting');
+    // Stopped before it was sent, the text comes back.
+    await page.getByRole('button',{name:'Stop generating',exact:true}).click();
+    await set(page,{hold:false});
+    await expect(box).toHaveValue('Are you there?');
+    await expect(waiting).toHaveCount(0);
+    await expect(page.getByRole('status',{name:'Activity'})).toHaveCount(0);
+    await page.getByRole('button',{name:'Send message'}).click();
+    await expect(main.getByText('A useful local answer.',{exact:true})).toBeVisible();
+  });
+
+  test('keyboard focus is easy to see at '+width,async({page})=>{
+    await start(page);
+    const visible=(control:Locator,what:string)=>expect.poll(()=>ringContrast(control),what).toBeGreaterThanOrEqual(3);
+    await page.keyboard.press('Tab');
+    await visible(page.locator(':focus'),'the ring every control gets');
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    await page.getByRole('button',{name:'Ollama library',exact:true}).click();
+    const search=page.getByLabel('Filter the library');
+    await search.focus();
+    await visible(search.locator('xpath=..'),'library search');
+    await shot(page,'focus-library-search');
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('button',{name:'tools',exact:true})).toBeFocused();
+    await visible(page.locator(':focus'),'a control with its own ring');
+    await page.getByRole('button',{name:/^fixture-library/}).click();
+    const filter=page.getByLabel('Filter tags');
+    await expect(filter).toBeFocused();
+    await visible(filter.locator('xpath=..'),'tag filter');
+    await shot(page,'focus-tag-filter');
+  });
+
+  test('dialogs hold focus and give it back at '+width,async({page})=>{
+    await start(page);
+    const holds=async(what:string)=>{
+      for(let i=0;i<9;i++){
+        await page.keyboard.press('Tab');
+        // Between the last control and the first, the browser may rest on the page itself.
+        expect(await page.evaluate(()=>document.activeElement===document.body||!!document.activeElement?.closest('dialog')),what+', Tab '+(i+1)).toBe(true);
+      }
+    };
+    const openWith=async(control:Locator)=>{await control.focus();await page.keyboard.press('Enter');};
+    const search=page.getByRole('button',{name:'Search or run a command'}),query=page.getByRole('textbox',{name:'Command palette search'});
+
+    await openWith(search);
+    await expect(query).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(query).toHaveCount(0);
+    await expect(search).toBeFocused();
+
+    await inspectButton(page,catalog[0].name).click();
+    const remove=page.getByRole('button',{name:'Remove model',exact:true}),confirm=page.getByRole('alertdialog',{name:'Remove model?'});
+    await openWith(remove);
+    await expect(confirm.getByRole('button',{name:'Cancel',exact:true})).toBeFocused();
+    await expect(confirm).toHaveAccessibleDescription(/You can download it again/);
+    await holds('remove');
+    await shot(page,'dialog-remove');
+    // Going to another page with a dialog open would leave the window blocked.
+    await page.keyboard.press('Meta+k');
+    await expect(query).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(confirm).toHaveCount(0);
+    await expect(remove).toBeFocused();
+
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    await page.getByRole('button',{name:'Ollama library',exact:true}).click();
+    const family=page.getByRole('button',{name:/^fixture-library/}),versions=page.getByRole('dialog',{name:'fixture-library tags'});
+    await openWith(family);
+    await expect(versions.getByLabel('Filter tags')).toBeFocused();
+    await holds('tags');
+    await page.keyboard.press('Escape');
+    await expect(versions).toHaveCount(0);
+    await expect(family).toBeFocused();
+
+    await nav(page,'Benchmark').click();
+    await page.getByRole('button',{name:'Run suite',exact:true}).click();
+    await expect(page.getByText('32.0',{exact:true}).first()).toBeVisible();
+    await page.getByText('Run history',{exact:false}).first().click();
+    const share=page.getByRole('button',{name:'Share',exact:true}),card=page.getByRole('dialog',{name:'Share benchmark card'});
+    await openWith(share);
+    await expect(card.getByRole('button',{name:'Close share preview'})).toBeFocused();
+    await holds('share');
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(share).toBeFocused();
+
+    // The memory popover isn't modal, but takes focus and returns it.
+    await page.evaluate(id=>{
+      (window as any).__e2e.running=[{name:id,digest:null,size:2*1024**3,size_vram:null,context_length:4096}];
+      document.dispatchEvent(new Event('visibilitychange'));
+    },catalog[0].id);
+    const pill=page.getByRole('button',{name:/^1 loaded/});
+    await expect(pill).toBeEnabled();
+    await openWith(pill);
+    await expect(page.getByRole('dialog',{name:'Models in memory'})).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog',{name:'Models in memory'})).toHaveCount(0);
+    await expect(pill).toBeFocused();
+  });
+
+  test('a list inside an open dialog can be used at '+width,async({page})=>{
+    await start(page);
+    await nav(page,'Try').click();
+    // No dialog has one yet, so put one of the page's lists in a dialog.
+    const list=page.getByRole('combobox',{name:'Inference preset'});
+    await list.evaluate(el=>{
+      const box=el.parentElement!,dialog=document.createElement('dialog');
+      box.replaceWith(dialog);dialog.append(box);dialog.showModal();
+    });
+    await list.click();
+    const option=page.getByRole('option',{name:'Default',exact:true});
+    await expect(option).toBeVisible();
+    await option.click();
+    await expect(option).toHaveCount(0);
+    await expect(list).toBeFocused();
+  });
+
+  test('the command palette keeps its place and opens the page it names at '+width,async({page})=>{
+    // The last two models in the catalog: the old list ended long before them.
+    const mine=fullCatalog.slice(-2);
+    await start(page,{fullCatalog:true,installed:mine.map((m:any)=>({id:m.id,name:m.name}))});
+    const palette=page.getByRole('dialog',{name:'Command palette'}),rows=palette.getByRole('listitem');
+    const open=()=>page.getByRole('button',{name:'Search or run a command'}).click();
+    await open();
+    await expect(rows).toHaveCount(9+fullCatalog.length);
+    const texts=await rows.allTextContents();
+    expect(texts.slice(0,9)).toEqual(['Explore','Find: Suggested','Find: Ollama library','Find: Hugging Face','Benchmark','Try','Compare','Storage','Settings'].map(label=>label+'Page'));
+    expect(texts.slice(9,11)).toEqual(mine.map((m:any)=>m.name+'Installed'));
+    expect(texts.slice(11).filter(text=>!text.endsWith('Not installed'))).toEqual([]);
+
+    for(let i=0;i<14;i++) await page.keyboard.press('ArrowDown');
+    await expect(rows.nth(14)).toBeInViewport({ratio:0.9});
+    await shot(page,'palette-arrow14');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('region',{name:'Model inspector'})).toContainText(texts[14].replace('Not installed',''));
+
+    const go=async(label:string)=>{await open();await palette.getByRole('textbox').fill(label);await page.keyboard.press('Enter');await expect(palette).toHaveCount(0);};
+    const source=(name:string)=>page.locator('main:visible .button-group').getByRole('button',{name,exact:true});
+    await go('Find: Ollama library');
+    await expect(source('Ollama library')).toHaveAttribute('aria-pressed','true');
+    await go('Find: Suggested');
+    await expect(source('Suggested')).toHaveAttribute('aria-pressed','true');
+    await go('Find: Hugging Face');
+    await expect(source('Hugging Face')).toHaveAttribute('aria-pressed','true');
+    // Asking for the same page again works after moving away by hand.
+    await source('Suggested').click();
+    await go('Find: Hugging Face');
+    await expect(source('Hugging Face')).toHaveAttribute('aria-pressed','true');
+    await go('Compare');
+    await expect(page.getByRole('heading',{name:'Compare',exact:true,level:1})).toBeVisible();
+  });
+
+  test('Find rows open from the keyboard and hold no nested buttons at '+width,async({page})=>{
+    await start(page);
+    const inspector=page.getByRole('region',{name:'Model inspector'}),nested=page.locator('button button, [role=button] button');
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    const name=inspectButton(page,catalog[2].name);
+    await expect(name).toBeVisible();
+    await expect(nested).toHaveCount(0);
+    await name.focus();await page.keyboard.press('Enter');
+    await expect(inspector).toBeFocused();
+    await expect(inspector).toContainText(catalog[2].id);
+    await page.keyboard.press('Escape');
+    await expect(name).toBeFocused();
+    // The rest of the row still opens it with the mouse.
+    await page.locator('.row-item').filter({has:name}).getByText(/GiB est\. RAM/).click();
+    await expect(inspector).toContainText(catalog[2].id);
+    await page.keyboard.press('Escape');
+    await expect(name).toBeFocused();
+
+    await page.getByRole('button',{name:'Hugging Face',exact:true}).click();
+    await page.getByLabel('Paste a Hugging Face link or name').fill('acme/Acme-7B-Instruct-GGUF');
+    await page.keyboard.press('Enter');
+    const file=inspectButton(page,'Acme-7B-Instruct-Q4_K_M.gguf');
+    await expect(file).toBeVisible();
+    await expect(nested).toHaveCount(0);
+    await file.focus();await page.keyboard.press('Enter');
+    await expect(inspector).toContainText('hf.co/acme/Acme-7B-Instruct-GGUF:Q4_K_M');
+    await shot(page,'find-hugging-face-keyboard');
+
+    await page.getByRole('button',{name:'Ollama library',exact:true}).click();
+    await page.getByRole('button',{name:/^fixture-library/}).click();
+    const version=inspectButton(page.getByRole('dialog',{name:'fixture-library tags'}),'fixture-library:8b');
+    await version.focus();
+    await shot(page,'library-version-focus');
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(inspector).toBeFocused();
+    await expect(inspector).toContainText('fixture-library:8b');
   });
 }
