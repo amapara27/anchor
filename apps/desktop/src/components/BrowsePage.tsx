@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { ArchMeta, HardwareProfile, LibraryEntry, LibraryModel } from "../types";
 import { useLibrary } from "../lib/useLibrary";
 import { useModels } from "../lib/useModels";
@@ -523,13 +523,8 @@ function TagPickerDialog({
   onClose: () => void;
 }) {
   const [filter, setFilter] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
 
-  useEffect(() => {
-    if (!entry) return;
-    setFilter("");
-    inputRef.current?.focus();
-  }, [entry]);
+  useEffect(() => { if (entry) setFilter(""); }, [entry]);
 
   if (!entry) return null;
 
@@ -559,7 +554,8 @@ function TagPickerDialog({
         <label className="flex h-9 shrink-0 items-center gap-2 border-b border-hair px-5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-focus">
           <SearchIcon className="size-3.5 shrink-0 text-fg-subtle" />
           <input
-            ref={inputRef}
+            // The real attribute, which a dialog reads as it opens; React's autoFocus runs too early.
+            ref={(el) => el?.setAttribute("autofocus", "")}
             value={filter}
             onChange={(e) => setFilter(e.target.value)}
             placeholder={`Filter ${entry.tag_count} tags…`}

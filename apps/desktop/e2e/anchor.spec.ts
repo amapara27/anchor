@@ -2176,7 +2176,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     const find=page.getByRole('tab',{name:'Find',exact:true});
     await find.click();
     await page.getByRole('button',{name:'Download '+catalog[2].name,exact:true}).click();
-    await expect(page.locator('.row-item').filter({has:inspectButton(page,catalog[2].name)}).getByRole('button',{name:'Try',exact:true})).toBeVisible();
+    await expect(page.locator('.row-item').filter({has:inspectButton(page,catalog[2].name)}).getByRole('button',{name:'Try '+catalog[2].name,exact:true})).toBeVisible();
     await expect(find).toHaveAttribute('aria-selected','true');
   });
 
