@@ -83,7 +83,8 @@ Then you say which answer is better, or that they are **About the same**. Your c
 **What to keep in mind.**
 - These settings are fair, but they may not be the ones a model does best with.
 - One prompt is a small sample, so try several of your own before you choose.
-- "This answer was cut off" means the answer reached the context limit or you stopped it. Pick a larger context at the top of the page and run it again.
+- "This answer was cut off" means the answer stopped early, usually because you stopped it.
+- There is no limit on answer length. A small model can start repeating itself and never finish, so press Stop if that happens.
 
 ## Prompt sets
 
@@ -94,7 +95,7 @@ It is easy to prefer an answer because of the name above it. A prompt set takes 
 3. For each prompt, pick **Answer 1**, **Answer 2** or **About the same**. You can leave halfway and carry on later from **Past comparisons**.
 4. After the last one you see the counts and which model wrote every answer.
 
-**How it works.** The settings are the same as in [Compare](#compare), at the context picked at the top of the page. The order of the two answers is drawn at random for each prompt, and no name or speed is shown until all are judged. The result says you preferred a model only if a split that uneven would be unlikely by chance: a two-sided sign test on the wins and losses, with ties left out, has to give p < 0.05. Otherwise it is **Too close to call**. With few prompts that takes a lopsided result:
+**How it works.** The settings are the same as in [Compare](#compare), at the context picked at the top of the page, except that an answer stops at 4,096 tokens. Otherwise a model that repeats itself would hold up the whole set. The order of the two answers is drawn at random for each prompt, and no name or speed is shown until all are judged. The result says you preferred a model only if a split that uneven would be unlikely by chance: a two-sided sign test on the wins and losses, with ties left out, has to give p < 0.05. Otherwise it is **Too close to call**. With few prompts that takes a lopsided result:
 
 | Prompts with a winner | Smallest clear result |
 |---:|---:|
@@ -110,7 +111,7 @@ The sets, the answers and your choices stay on your Mac. Deleting a set leaves i
 - The result is your preference on your prompts, not a quality score. Other prompts can give another result.
 - **Too close to call** doesn't mean the models are equally good. It means these prompts didn't show a clear difference.
 - You may still recognize a model by the way it writes.
-- An answer that reached the context limit is marked as cut off while you judge, because you would see it end early anyway.
+- An answer that reached 4,096 tokens is marked as cut off while you judge, because you would see it end early anyway.
 
 ## Tool-call check
 

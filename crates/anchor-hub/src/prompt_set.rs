@@ -89,7 +89,8 @@ impl Registry {
         for prompt in prompts {
             on_progress(ToolCheckProgress { done: answers.len(), total: prompts.len() * 2 });
             // Kept loaded for the next prompt; the caller unloads it after the last.
-            let request = GenerateRequest { num_ctx, keep_alive_secs: 60, ..GenerateRequest::for_comparison(model, prompt) };
+            // Capped because a model that repeats itself never stops, and stopping loses the run.
+            let request = GenerateRequest { num_ctx, num_predict: Some(4096), keep_alive_secs: 60, ..GenerateRequest::for_comparison(model, prompt) };
             let (text, stats) = ollama::generate(&self.host, &request, cancel, |_| {}).await?;
             answers.push(ComparedAnswer { text, stats });
         }

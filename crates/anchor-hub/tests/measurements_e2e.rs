@@ -1259,7 +1259,7 @@ async fn a_prompt_set_loads_each_model_once_and_keeps_only_a_finished_run() {
     let pass = |model: &'static str| std::iter::repeat(model).take(20).chain(["unload"]);
     assert_eq!(order, pass(models[0]).chain(pass(models[1])).collect::<Vec<_>>());
     for r in requests.iter().filter(|r| r.is_object()) {
-        assert_eq!(r["options"], json!({"num_ctx":8192,"temperature":0.0,"seed":1,"presence_penalty":0,"frequency_penalty":0,"repeat_penalty":1}));
+        assert_eq!(r["options"], json!({"num_ctx":8192,"num_predict":4096,"temperature":0.0,"seed":1,"presence_penalty":0,"frequency_penalty":0,"repeat_penalty":1}));
         assert_eq!((&r["think"], &r["keep_alive"]), (&json!(false), &json!(60)));
     }
     assert_eq!((run.set_name.as_deref(), run.models[0].digest.as_deref(), run.models[1].digest.as_deref()), (Some("Work"), Some("build-1"), Some("build-b")));
