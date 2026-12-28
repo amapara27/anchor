@@ -64,7 +64,9 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'list_models': if(state.offline) throw 'Ollama is not reachable'; if(state.missing==='empty') throw "Ollama isn't installed (or couldn't be found). Install it from https://ollama.com to manage local models."; return state.models;
           case 'get_hardware_profile': case 'refresh_hardware_profile': return hardware;
           case 'get_server_status': return {reachable:!state.offline&&!state.missing,installed:!state.missing,version:state.offline||state.missing?null:state.version,host:'http://localhost:11434',local:true,managed:!state.offline&&!state.missing};
-          case 'running_models': return [];
+          case 'running_models': return structuredClone(state.running ?? []);
+          case 'prompt_cuts': return (state.cuts ?? []).splice(0);
+          case 'model_num_ctx': return state.models.find((m:any)=>m.id===args.model)?.num_ctx ?? null;
           case 'list_presets': return structuredClone(state.presets);
           case 'save_preset': state.presets=state.presets.filter((p:any)=>p.id!==args.preset.id).concat(args.preset); return;
           case 'delete_preset': state.presets=state.presets.filter((p:any)=>p.id!==args.id);state.conversations.forEach((c:any)=>{if(c.preset_id===args.id)c.preset_id=null;});return;
@@ -1440,3 +1442,87 @@ test('the first look at the library only records it',async({page})=>{
   await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('anchor.newModels')??'{}').seen)).toEqual(['fixture-library']);
   await expect(page.getByRole('status',{name:'New models'})).toHaveCount(0);
 });
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('a small loaded context and a cut prompt are explained where the model is at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    const [first,second]=[catalog[0],catalog[1]],shot=(name:string)=>({path:test.info().outputPath(name+'-'+width+'-'+theme+'.png')});
+    // The first model loads itself with 32K, like a larger-context copy. The second has no more to give than its 4K.
+    await boot(page,{installed:[{num_ctx:32768},{context_tokens:4096}],stats:{prompt_eval_count:4096,prompt_eval_cached_count:0}});
+    // Coming back to the window polls at once, which saves waiting for the next turn.
+    const poll=()=>page.evaluate(()=>{document.dispatchEvent(new Event('visibilitychange'));});
+    const loaded=async(...ids:string[])=>{await page.evaluate(ids=>{(window as any).__e2e.running=ids.map(name=>({name,digest:null,size:2*1024**3,size_vram:null,context_length:4096}));},ids);await poll();};
+    const cut=async(minutesAgo:number)=>{await page.evaluate(m=>{(window as any).__e2e.cuts=[{at:new Date(Date.now()-m*60_000).toISOString(),prompt_tokens:9120,kept_tokens:4096}];},minutesAgo);await poll();};
+    const pill=page.getByRole('button',{name:/^\d loaded/}),popover=page.getByRole('dialog',{name:'Models in memory'});
+    const notice=popover.getByRole('status',{name:'Cut prompt'}),inspector=page.getByRole('region',{name:'Model inspector'});
+    const warning='Loaded with 4K of context. Longer prompts are cut without an error.';
+    await expect(pill).toBeDisabled();
+    await loaded(first.id,second.id);
+    await expect(pill).toContainText('2 loaded');
+    await pill.click();
+    await expect(popover.getByText(warning)).toHaveCount(1);
+    await expect(popover.getByText('Loaded with 4K of context.',{exact:true}),'nothing larger to offer').toHaveCount(1);
+
+    // With two models loaded the log can't say which one it was.
+    await cut(0);
+    await expect(notice).toContainText(/^Ollama cut a prompt from 9,120 to 4,096 tokens at \d\d:\d\d\./);
+    await expect(notice.getByRole('button',{name:'Use a larger context'})).toHaveCount(0);
+    await expect(pill).toContainText('prompt cut');
+    await notice.getByRole('button',{name:'Dismiss'}).click();
+    await expect(notice).toHaveCount(0);
+    await expect(pill).not.toContainText('prompt cut');
+
+    // An old cut is not pinned on the model that happens to be loaded now; a fresh one is.
+    await loaded(first.id);
+    await expect(pill).toContainText('1 loaded');
+    await cut(30);
+    await expect(notice).toContainText('Ollama cut a prompt from');
+    await cut(0);
+    await expect(notice).toContainText('Ollama cut a prompt for '+first.id+' from 9,120 to 4,096 tokens');
+    expect(await popover.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot(shot('prompt-cut-popover'));
+    await nav(page,'Settings').click();
+    await pill.click();
+    await notice.getByRole('button',{name:'Use a larger context'}).click();
+    await expect(popover).toHaveCount(0);
+    const section=inspector.getByRole('region',{name:'Loaded context'});
+    await expect(section).toContainText(warning);
+    await expect(section).toContainText('Ollama cut a prompt from 9,120 to 4,096 tokens');
+    expect(await inspector.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+    await section.screenshot(shot('prompt-cut-inspector'));
+    await section.getByRole('button',{name:'Dismiss'}).click();
+    await expect(pill).not.toContainText('prompt cut');
+
+    // A model that sets its own context says so, and offers a copy only at other sizes.
+    await page.getByLabel('Fit context').selectOption('32768');
+    await inspector.getByText('Use from other apps',{exact:true}).click();
+    const apps=inspector.locator('details').filter({hasText:'Use from other apps'});
+    await expect(apps).toContainText('Loads with 32K in other apps.');
+    await expect(apps).not.toContainText("Ollama's default context");
+    await expect(apps.getByRole('button',{name:/^Create /})).toHaveCount(0);
+    await expect(apps).not.toContainText('ollama create');
+    await apps.screenshot(shot('own-context'));
+    await page.getByLabel('Fit context').selectOption('16384');
+    await expect(apps.getByRole('button',{name:'Create '+first.id+'-16k',exact:true})).toBeVisible();
+
+    // In Try, the log's count is used when it matches the reply, and the word count when there is no log line.
+    await inspector.getByRole('button',{name:'Try model',exact:true}).click();
+    const ask=async(text:string)=>{await page.getByRole('textbox',{name:'Message'}).fill(text);await page.getByRole('button',{name:'Send message'}).click();};
+    const answers=page.getByText('A useful local answer.');
+    await ask('Short question');
+    await expect(answers).toHaveCount(1);
+    await expect(page.getByRole('button',{name:'Regenerate'})).toBeVisible();
+    await expect(page.getByText(/tokens of this chat|cut this prompt/)).toHaveCount(0);
+    await page.evaluate(()=>{const s=(window as any).__e2e,chat=s.messages[s.conversations[0].id];s.cuts=[{at:new Date(chat[0].created_ms).toISOString(),prompt_tokens:9120,kept_tokens:4096}];});
+    await poll();
+    await expect(page.getByText("Ollama cut this prompt from 9,120 to 4,096 tokens to fit the context, so the model didn't see all of it.")).toBeVisible();
+    await page.getByRole('button',{name:'New chat',exact:true}).click();
+    await ask('word '.repeat(5000).trim());
+    const note=page.getByText('Ollama read only 4,096 tokens of this chat, so part of it was cut to fit the context.');
+    await expect(note).toBeVisible();
+    await note.scrollIntoViewIfNeeded();
+    await page.screenshot(shot('prompt-cut-try'));
+  });
+}

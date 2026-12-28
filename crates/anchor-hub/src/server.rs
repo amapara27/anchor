@@ -108,13 +108,25 @@ pub async fn wait_ready(host: &str, timeout: Duration) -> bool {
     }
 }
 
+/// The log of the server Anchor started last, which [`crate::prompt_cut`] reads.
+pub const LOG_FILE: &str = "ollama.log";
+
+/// Replaces the log. The old file is removed, not emptied, so readers can tell them apart.
+fn new_log(dir: &Path) -> std::io::Result<File> {
+    std::fs::create_dir_all(dir)?;
+    let path = dir.join(LOG_FILE);
+    let _ = std::fs::remove_file(&path);
+    File::create(path)
+}
+
 /// Ensures an Ollama server is reachable at `host`, starting one if needed.
 ///
 /// The child inherits this process's environment, so a user-set `OLLAMA_HOST`
 /// flows through to `ollama serve` and matches the `host` we health-check.
 ///
-/// `pid_dir` is where a caller that owns the server records it. That happens at
-/// spawn, not once it answers, so quitting during startup still finds it.
+/// `pid_dir` is where a caller that owns the server records it and keeps its log.
+/// The pid is written at spawn, not once it answers, so quitting during startup
+/// still finds it.
 pub async fn ensure_running(host: &str, pid_dir: Option<&Path>) -> EnsureOutcome {
     if is_running(host).await {
         return EnsureOutcome::AlreadyRunning;
@@ -127,7 +139,8 @@ pub async fn ensure_running(host: &str, pid_dir: Option<&Path>) -> EnsureOutcome
         .env("OLLAMA_NO_CLOUD", "1")
         .env(PROMPT_CACHE_VAR, std::env::var_os(PROMPT_CACHE_VAR).unwrap_or_else(|| prompt_cache_mib().to_string().into()))
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        // Without a log the server still has to start.
+        .stderr(pid_dir.and_then(|dir| new_log(dir).ok()).map_or_else(Stdio::null, Stdio::from))
         .spawn()
     {
         Ok(child) => child,

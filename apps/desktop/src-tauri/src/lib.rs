@@ -50,6 +50,7 @@ mod dev_icon;
 ///   it, so quitting can tell that apart from a CLI's.
 /// - `loaded` names the models Anchor loaded, the only ones quitting may unload
 ///   from a server it didn't start.
+/// - `cut_log` remembers how far [`prompt_cuts`] has read Ollama's logs.
 #[derive(Default)]
 struct ServerState {
     child: Mutex<Option<Child>>,
@@ -65,6 +66,7 @@ struct ServerState {
     mlx_download: Mutex<Option<std::sync::Arc<AtomicBool>>>,
     work: Mutex<Option<std::fs::File>>,
     loaded: Mutex<std::collections::HashSet<String>>,
+    cut_log: Mutex<anchor_hub::prompt_cut::CutLog>,
 }
 
 /// One of Anchor's own runs holding the work lock; dropping it releases the lock.
@@ -624,6 +626,31 @@ async fn running_models(app: AppHandle) -> Result<Vec<anchor_hub::status::Runnin
     Ok(models)
 }
 
+/// The prompts Ollama has cut since the last call, from the logs of a server on this Mac:
+/// the Ollama app's own, and the one Anchor keeps for a server it starts.
+#[tauri::command]
+async fn prompt_cuts(app: AppHandle) -> Vec<anchor_hub::prompt_cut::PromptCut> {
+    if !anchor_hub::is_local_host(&anchor_hub::ollama_host()) {
+        return Vec::new();
+    }
+    let ollama_app = std::env::var_os("HOME")
+        .map(|home| std::path::PathBuf::from(home).join(".ollama/logs/server.log"));
+    let own = data_dir(&app).ok().map(|dir| dir.join(server::LOG_FILE));
+    let state = app.state::<ServerState>();
+    let mut log = state.cut_log.lock().unwrap();
+    let mut cuts = Vec::new();
+    for path in ollama_app.into_iter().chain(own) {
+        cuts.extend(log.read_new(&path));
+    }
+    cuts
+}
+
+/// The context a model loads with when an app doesn't ask for one, if it sets its own.
+#[tauri::command]
+async fn model_num_ctx(app: AppHandle, model: String) -> Result<Option<u64>, String> {
+    registry(&app)?.model_num_ctx(&model).await.map_err(|e| e.to_string())
+}
+
 /// Removes a model from Ollama and the cache.
 #[tauri::command]
 async fn remove_model(app: AppHandle, id: String) -> Result<(), String> {
@@ -1155,6 +1182,8 @@ pub fn run() {
             // not re-adding a nav item.
             unload_model,
             running_models,
+            prompt_cuts,
+            model_num_ctx,
             remove_model,
             scan_storage,
             storage_freed,

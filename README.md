@@ -63,6 +63,7 @@ Open **Explore** to browse a curated catalog (filter by name, publisher or use c
 - **Per-quant table.** Every published quantization of a model size with its download, estimated RAM and headroom, so you can pick the variant that fits.
 - **Predicted vs observed.** After a measurement, the inspector shows the estimate next to what Ollama actually allocated.
 - **Larger-context copy.** One click makes a copy of an installed Ollama model that loads with the context you picked, for apps that don't set one. It shares the original's weights, so it takes almost no extra disk space.
+- **Cut prompts.** Shows how much context each loaded model really has, and says when Ollama cut a prompt that didn't fit, which it otherwise does without an error.
 - **Tool-call check.** Asks an installed Ollama model 50 fixed questions and counts the calls that were right, right but the wrong type, or wrong. Every miss shows what was expected and what the model sent. The questions come from the public [BFCL](https://github.com/ShishirPatil/gorilla) set.
 - **Long prompts.** Measures how long an installed Ollama model takes to start answering when a 4K, 16K or 32K context is mostly full, first with new text and then as the chat continues. It also records how fast the model writes at that depth. Sizes that would not fit in memory are left out.
 - **Context that fits.** Each model shows the largest context that still runs fully on the GPU, from the same memory estimate.

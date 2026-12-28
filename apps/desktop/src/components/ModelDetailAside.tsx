@@ -12,6 +12,7 @@ import { CodeBlock } from "./ui/CodeBlock";
 import { ToolCheckSection } from "./ToolCheckSection";
 import { ContextCopySection } from "./ContextCopySection";
 import { PromptWaitSection, seconds } from "./PromptWaitSection";
+import { InspectorLoadedContext, useOwnContext } from "./LoadedContext";
 import { RuleCheckSection } from "./RuleCheckSection";
 import { GhostButton, PrimaryButton } from "./PageHeader";
 import { DownloadProgressBar } from "./DownloadProgressBar";
@@ -40,6 +41,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
 }) {
   const [trying, setTrying] = useState(false);
   const quick = useQuickMeasure();
+  const ownContext = useOwnContext(model?.status === "installed" ? model.id : null);
   if (!model) return null;
   const maxContext = model.spec.context_tokens || DEFAULT_CONTEXT;
   const fitCtx = Math.min(context, maxContext);
@@ -57,6 +59,8 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
   const upTo = fitsUpTo(model, hardware);
   const gpuLimit = hostLocal ? hardware?.gpu_memory_limit_bytes : null;
   const variant = `${model.id}${model.id.includes(":") ? "-" : ":"}${formatContext(fitCtx).toLowerCase()}`;
+  // Already loads with the chosen context, so a copy would change nothing.
+  const ready = ownContext != null && Math.min(ownContext, maxContext) === fitCtx;
   const fact = "flex items-baseline justify-between gap-3 py-1.5";
   return <div className="flex flex-col gap-5 px-5 pb-5">
     <header className="flex flex-col gap-3">
@@ -83,6 +87,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
       <p className="text-[12px] text-fg-muted"><span className="data text-fg">{totalNeededGB.toFixed(1)} GiB estimated RAM</span>{hint.tier === "partly_cpu" ? " · Over the GPU memory limit, so part of it runs on the CPU" : availableGB > 0 ? ` · ${hint.fit.headroomGB.toFixed(1)} GiB estimated headroom` : " · Memory capacity unknown"}</p>
       {measured?.resident_bytes != null && measured.resident_bytes >= weightsGB * GIB && <ObservedMemory run={measured} hintModel={hintModel} hardware={hardware} />}
     </section>
+    {installed && <InspectorLoadedContext model={model.id} hardware={hostLocal ? hardware : null} />}
     <dl className="flex flex-col border-t border-hair pt-2 text-[13px]">
       <div className={fact}><dt className="text-fg-muted">Parameters</dt><dd className="data text-[12px]">{formatParams(model.spec.params_b)}</dd></div>
       <div className={fact}><dt className="text-fg-muted">Quantization</dt><dd className="data text-[12px]">{model.spec.quant}</dd></div>
@@ -123,9 +128,9 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
         <CodeBlock language="shell" code={`ollama run ${model.id}`} />
         <CodeBlock language="OpenAI base URL" code={`${host}/v1`} />
         <CodeBlock language="shell" code={`curl ${host}/v1/chat/completions \\\n  -H "Content-Type: application/json" \\\n  -d '{"model": "${model.id}", "messages": [{"role": "user", "content": "Hello"}]}'`} />
-        <p className="text-xs leading-relaxed text-fg-muted">{gpuLimit ? `Ollama's default context on this Mac is ${formatContext(Math.min(ollamaDefaultContext(gpuLimit), maxContext))}.` : "Ollama picks its own default context."} Longer prompts are cut without an error. To use {formatContext(fitCtx)} in other apps, create a variant with it:</p>
-        <ContextCopySection key={variant} from={model.id} name={variant} numCtx={fitCtx} tier={hostLocal ? hint.tier : "unknown"} />
-        <CodeBlock language="shell" code={`printf 'FROM ${model.id}\\nPARAMETER num_ctx ${fitCtx}\\n' | ollama create ${variant} -f /dev/stdin`} />
+        <p className="text-xs leading-relaxed text-fg-muted">{ownContext ? `Loads with ${formatContext(Math.min(ownContext, maxContext))} in other apps.` : gpuLimit ? `Ollama's default context on this Mac is ${formatContext(Math.min(ollamaDefaultContext(gpuLimit), maxContext))}.` : "Ollama picks its own default context."} Longer prompts are cut without an error.{!ready && ` To use ${formatContext(fitCtx)} in other apps, create a variant with it:`}</p>
+        {!ready && <><ContextCopySection key={variant} from={model.id} name={variant} numCtx={fitCtx} tier={hostLocal ? hint.tier : "unknown"} />
+        <CodeBlock language="shell" code={`printf 'FROM ${model.id}\\nPARAMETER num_ctx ${fitCtx}\\n' | ollama create ${variant} -f /dev/stdin`} /></>}
       </div>
     </details>}
   </div>;

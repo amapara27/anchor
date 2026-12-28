@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useResidency } from "../lib/useResidency";
-import { formatBytes, formatContext } from "../lib/format";
+import { useHardwareProfile } from "../lib/useHardwareProfile";
+import { formatBytes } from "../lib/format";
+import { LoadedContext, PromptCutNotice } from "./LoadedContext";
 
 /**
  * Always-on readout of what Ollama has resident right now, with an eject.
@@ -10,16 +12,21 @@ import { formatBytes, formatContext } from "../lib/format";
  * come from `/api/ps`, so this is what actually loaded, not what was requested:
  * Ollama clamps `num_ctx` to what the model and memory allow.
  */
-export function ResidencyPill() {
-  const { models, residentBytes, unload, unloadAll } = useResidency();
+export function ResidencyPill({ local, onOpenModel }: {
+  /** Whether the server is this Mac, so this Mac's memory says what fits. */
+  local: boolean;
+  onOpenModel: (id: string) => void;
+}) {
+  const { models, notice, residentBytes, unload, unloadAll } = useResidency();
+  const { profile } = useHardwareProfile();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
 
   // Nothing loaded and nothing to show — collapse the popover so it can't hang
   // open over an empty list after the last model is evicted.
   useEffect(() => {
-    if (models.length === 0) setOpen(false);
-  }, [models.length]);
+    if (models.length === 0 && !notice) setOpen(false);
+  }, [models.length, notice]);
 
   useEffect(() => {
     if (!open) return;
@@ -35,7 +42,10 @@ export function ResidencyPill() {
     };
   }, [open]);
 
-  const idle = models.length === 0;
+  const empty = models.length === 0;
+  // A cut prompt stays readable after its model is unloaded.
+  const idle = empty && !notice;
+  const openModel = (id: string) => { setOpen(false); onOpenModel(id); };
 
   return (
     <div ref={ref} className="relative">
@@ -45,7 +55,7 @@ export function ResidencyPill() {
         onClick={() => setOpen((o) => !o)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        title={idle ? "No models loaded in memory" : "Models resident in memory (GPU-resident bytes)"}
+        title={idle ? "No models loaded in memory" : notice ? "Ollama cut a prompt" : "Models resident in memory (GPU-resident bytes)"}
         className={[
           "flex h-[26px] items-center gap-1.5 rounded-full border border-hair py-[3px] pl-[7px] pr-2.5",
           "transition-colors duration-150 ease-out focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/45",
@@ -55,11 +65,11 @@ export function ResidencyPill() {
         ].join(" ")}
       >
         <span
-          className={`size-1.5 rounded-full ${idle ? "bg-fg-subtle" : "animate-pulse-dot bg-accent"}`}
+          className={`size-1.5 rounded-full ${empty ? "bg-fg-subtle" : "animate-pulse-dot bg-accent"}`}
           aria-hidden
         />
         <span className="data text-[10.5px]">
-          {idle ? "0 loaded" : `${models.length} loaded · ${formatBytes(residentBytes)}`}
+          {models.length} loaded{notice ? <> · <span className="text-warn">prompt cut</span></> : !empty && ` · ${formatBytes(residentBytes)}`}
         </span>
       </button>
 
@@ -69,7 +79,8 @@ export function ResidencyPill() {
           aria-label="Models in memory"
           className="absolute right-0 top-[calc(100%+8px)] z-50 w-[288px] animate-fade-in rounded-[var(--radius-card)] border border-hair bg-surface p-1.5 shadow-(--shadow-overlay)"
         >
-          <div className="flex items-center gap-2 px-2 pb-1.5 pt-1">
+          {notice && <div className="px-2 pb-2 pt-1 text-[11px] leading-[1.45] text-fg-muted"><PromptCutNotice onOpenModel={openModel} /></div>}
+          {!empty && <div className="flex items-center gap-2 px-2 pb-1.5 pt-1">
             <span className="label-caps">In memory</span>
             <button
               type="button"
@@ -78,22 +89,24 @@ export function ResidencyPill() {
             >
               unload all
             </button>
-          </div>
+          </div>}
 
           {models.map((m) => (
             <div
               key={m.name}
               className="flex items-center gap-2.5 rounded-[7px] px-2 py-1.5 transition-colors hover:bg-inset"
             >
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="data truncate text-[12px] text-fg" title={m.name}>
                   {m.name}
                 </span>
                 <span className="data text-[10.5px] text-fg-subtle">
                   {m.size != null ? `${formatBytes(m.size)} on GPU` : "size unknown"}
-                  {m.context_length != null && ` · ${formatContext(m.context_length)} ctx`}
                 </span>
-              </span>
+                <div className="text-[10.5px] leading-[1.45] text-fg-muted">
+                  <LoadedContext running={m} hardware={local ? profile : null} onOpenModel={openModel} />
+                </div>
+              </div>
               <button
                 type="button"
                 onClick={() => unload(m.name)}
@@ -104,10 +117,10 @@ export function ResidencyPill() {
             </div>
           ))}
 
-          <p className="px-2 pb-1 pt-1.5 text-[10.5px] leading-[1.45] text-fg-subtle">
+          {!empty && <p className="px-2 pb-1 pt-1.5 text-[10.5px] leading-[1.45] text-fg-subtle">
             Sizes are what Ollama reports as GPU-resident; a model split across CPU and GPU uses more than
             this. Weights are evicted on their own after a few idle minutes — unloading frees them now.
-          </p>
+          </p>}
         </div>
       )}
     </div>

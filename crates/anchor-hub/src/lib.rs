@@ -20,6 +20,7 @@ pub mod db;
 pub mod gguf;
 pub mod library;
 pub mod ollama;
+pub mod prompt_cut;
 pub mod prompt_wait;
 pub mod server;
 pub mod status;
@@ -408,6 +409,11 @@ impl Registry {
     /// Makes `name`, a copy of `from` that loads with `num_ctx`. See [`ollama::create_context_copy`].
     pub async fn create_context_copy(&self, from: &str, name: &str, num_ctx: u32) -> Result<ContextCopy> {
         ollama::create_context_copy(&self.host, from, name, num_ctx).await
+    }
+
+    /// The context set on the model itself. See [`ollama::model_num_ctx`].
+    pub async fn model_num_ctx(&self, model: &str) -> Result<Option<u64>> {
+        ollama::model_num_ctx(&self.host, model).await
     }
 
     /// Removes a model from Ollama and drops it from the cache.

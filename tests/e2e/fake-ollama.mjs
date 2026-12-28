@@ -1,5 +1,5 @@
 // Stands in for the `ollama` binary when Anchor starts its own server: `ollama serve` on OLLAMA_HOST.
-// A prompt of "stream N" answers with N tokens, one every 100 ms.
+// A prompt of "stream N" answers with N tokens, one every 100 ms. "cut stream N" also logs a cut prompt.
 import { createServer } from 'node:http';
 import { writeFileSync } from 'node:fs';
 const { port, hostname } = new URL(process.env.OLLAMA_HOST);
@@ -18,7 +18,9 @@ createServer(async (req, res) => {
     if (body.keep_alive === 0 && body.prompt === '') { resident = null; return json({ done: true }); }
     resident = { ...model, context_length: body.options?.num_ctx ?? 4096 };
     const chat = req.url === '/api/chat';
-    const count = Number(/^stream (\d+)$/.exec(chat ? body.messages.at(-1).content : body.prompt)?.[1] ?? 600);
+    const [, cut, tokens] = /^(cut )?stream (\d+)$/.exec(chat ? body.messages.at(-1).content : body.prompt) ?? [];
+    const count = Number(tokens ?? 600);
+    if (cut) console.error(`time=${new Date().toISOString()} level=WARN source=llama_server.go:344 msg="truncating input prompt" limit=4096 prompt=9120 keep=4 new=4096`);
     res.setHeader('content-type', 'application/x-ndjson');
     for (let i = 0; i < count && !res.destroyed; i++) {
         res.write(JSON.stringify({ ...(chat ? { message: { role: 'assistant', content: 'token ' } } : { response: 'token ' }), done: false }) + '\n');

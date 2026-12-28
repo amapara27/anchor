@@ -66,8 +66,9 @@ function Workspace() {
     await create(id, preset.id);
     navigate("chat");
   };
+  const inspectModel = (id: string) => { navigate("models", "installed"); setOpenModel({ id, nonce: Date.now() }); };
   return <div className="flex h-dvh flex-col overflow-hidden">
-    <TitleBar onOpenPalette={() => setPaletteOpen(true)} collapsed={collapsed} onToggleSidebar={() => setCollapsed(v => !v)} />
+    <TitleBar onOpenModel={inspectModel} onOpenPalette={() => setPaletteOpen(true)} collapsed={collapsed} onToggleSidebar={() => setCollapsed(v => !v)} />
     <UpdateBanner />
     <div className="flex min-h-0 flex-1">
     <nav aria-label="Tools" className="tool-sidebar" data-collapsed={collapsed}>
@@ -111,8 +112,6 @@ function Workspace() {
       {Array.from(runningIds).map(id => <span key={id} className="flex items-center gap-2">Trying {conversations.find(c => c.id === id)?.model}
         <button onClick={() => stop(id)} className="text-accent-text">Stop</button></span>)}
     </div>}
-    <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={navigate} onJumpToModel={id => {
-      navigate("models", "installed"); setOpenModel({ id, nonce: Date.now() });
-    }} />
+    <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNavigate={navigate} onJumpToModel={inspectModel} />
   </div>;
 }

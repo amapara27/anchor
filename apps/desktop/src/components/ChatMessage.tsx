@@ -8,7 +8,7 @@ import iconDark from "../assets/icon-dark.png";
 import iconLight from "../assets/icon-light.png";
 
 /** Parse the persisted stats JSON once; every footer figure derives from it. */
-function parseStats(stats_json: string | null): GenerationStats | null {
+export function parseStats(stats_json: string | null): GenerationStats | null {
   if (!stats_json) return null;
   try {
     return JSON.parse(stats_json) as GenerationStats;
@@ -95,12 +95,15 @@ export function ChatMessage({
   message,
   streaming,
   loadingModel,
+  cutNote,
   onRegenerate,
 }: {
   message: ChatMessageT;
   streaming?: boolean;
   /** The model is still loading into memory — no tokens yet, and not a stall. */
   loadingModel?: boolean;
+  /** Set when Ollama cut the prompt behind this reply. */
+  cutNote?: string | null;
   /** Re-runs this turn. Absent while another turn is generating. */
   onRegenerate?: () => void;
 }) {
@@ -138,6 +141,8 @@ export function ChatMessage({
         {message.thinking && <Reasoning text={message.thinking} live={!!streaming && !message.content} />}
 
         {message.content && <Markdown>{message.content}</Markdown>}
+
+        {cutNote && <p className="text-[12px] leading-relaxed text-warn">{cutNote}</p>}
 
         {streaming ? (
           <span className="data flex items-center gap-2 text-[11px] text-fg-subtle">

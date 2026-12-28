@@ -800,6 +800,8 @@ async fn context_copy_is_created_once_and_never_overwrites() {
         let taken = copy(name, 32768).await.unwrap();
         assert_eq!((taken.created, taken.num_ctx), (false, num_ctx), "{name}");
     }
+    assert_eq!(registry.model_num_ctx("fixture:32k").await.unwrap(), Some(32768));
+    assert_eq!(registry.model_num_ctx("fixture:plain").await.unwrap(), None);
     assert_eq!(creates.lock().unwrap().len(), 1);
     for (name, ctx) in [("fixture:latest-1k", 1024), ("fixture:latest-big", 131073), ("fixture", 32768)] {
         assert!(copy(name, ctx).await.is_err(), "{name}");
@@ -962,4 +964,58 @@ async fn rule_check_asks_in_order_scores_and_keeps_only_a_finished_run() {
     assert!(stopping.saved_rule_check("fixture:latest").await.unwrap().is_none());
     assert_eq!(slow.requests.lock().unwrap().last(), Some(&json!("unload")));
     for path in [db.clone(), db.with_extension("stop.db")] { let _ = std::fs::remove_file(path); }
+}
+
+#[test]
+fn cut_prompts_are_read_once_from_new_log_lines_only() {
+    use anchor_hub::prompt_cut::{CutLog, PromptCut};
+    let dir = std::env::temp_dir().join(format!("anchor-cuts-{}-{}", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("server.log");
+    // The line Ollama 0.40.15 writes.
+    let line = |prompt: u64| format!("time=2026-12-24T22:44:20.972-07:00 level=WARN source=llama_server.go:344 msg=\"truncating input prompt\" limit=2050 prompt={prompt} keep=4 new=2050\n");
+    let cut = |prompt_tokens: u64| PromptCut { at: "2026-12-24T22:44:20.972-07:00".into(), prompt_tokens, kept_tokens: 2050 };
+    let append = |text: &str| std::fs::OpenOptions::new().append(true).open(&path).unwrap().write_all(text.as_bytes()).unwrap();
+    let mut log = CutLog::default();
+
+    std::fs::write(&path, line(7001)).unwrap();
+    assert!(log.read_new(&path).is_empty(), "what was there before Anchor looked is not news");
+    let half = line(7003);
+    append(&format!("{}{}", line(7002), &half[..60]));
+    assert_eq!(log.read_new(&path), [cut(7002)]);
+    append(&half[60..]);
+    assert_eq!(log.read_new(&path), [cut(7003)], "a half-written line is read once it is whole");
+    assert!(log.read_new(&path).is_empty());
+
+    // Other wording, other levels, the text inside another message and impossible counts say nothing.
+    for other in [
+        line(7004).replace("truncating input prompt", "truncating prompt"),
+        line(7004).replace("level=WARN", "level=DEBUG"),
+        line(7004).replace("prompt=7004", "prompt=many"),
+        line(7004).replace(" new=2050", ""),
+        line(2050),
+        format!("time=2026-12-24T22:44:20.972-07:00 level=WARN msg=\"{}\"\n", line(7004).trim_end().replace('"', "\\\"")),
+    ] {
+        append(&other);
+        assert!(log.read_new(&path).is_empty(), "{other}");
+    }
+
+    // Shrunk in place, then replaced by a longer file as Ollama does at each start.
+    std::fs::write(&path, line(7005)).unwrap();
+    assert_eq!(log.read_new(&path), [cut(7005)]);
+    std::fs::rename(&path, dir.join("server-1.log")).unwrap();
+    assert!(log.read_new(&path).is_empty(), "missing for a moment");
+    std::fs::write(&path, format!("{}{}", line(7006), "time=x level=INFO msg=ok\n".repeat(100))).unwrap();
+    assert_eq!(log.read_new(&path), [cut(7006)]);
+
+    // Only the last 256 KB of a long stretch is read.
+    append(&format!("{}{}{}", line(7007), "time=x level=INFO msg=ok\n".repeat(20_000), line(7008)));
+    assert_eq!(log.read_new(&path), [cut(7008)]);
+
+    // A log that appears after the first look is all new.
+    let late = dir.join("ollama.log");
+    assert!(log.read_new(&late).is_empty());
+    std::fs::write(&late, line(7009)).unwrap();
+    assert_eq!(log.read_new(&late), [cut(7009)]);
+    std::fs::remove_dir_all(dir).unwrap();
 }

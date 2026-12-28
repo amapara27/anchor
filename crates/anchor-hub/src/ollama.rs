@@ -691,6 +691,14 @@ pub struct ContextCopy {
     pub num_ctx: Option<u64>,
 }
 
+/// The `num_ctx` set on a model, which it loads with when an app doesn't ask for a size.
+pub async fn model_num_ctx(host: &str, id: &str) -> Result<Option<u64>> {
+    let resp = request_client()?.post(format!("{host}/api/show"))
+        .json(&serde_json::json!({ "name": id })).send().await?;
+    let show: ShowResponse = checked(resp).await?.json().await?;
+    Ok(show.parameters.as_deref().and_then(|p| parameter_u64(p, "num_ctx")))
+}
+
 /// Creates `name` as `from` with `num_ctx` set; the two share weight files. An
 /// existing `name` is reported, never overwritten.
 pub async fn create_context_copy(host: &str, from: &str, name: &str, num_ctx: u32) -> Result<ContextCopy> {
@@ -713,11 +721,7 @@ pub async fn create_context_copy(host: &str, from: &str, name: &str, num_ctx: u3
     let resp = request_client()?.get(format!("{host}/api/tags")).send().await?;
     let tags: TagsResponse = checked(resp).await?.json().await?;
     if let Some(taken) = tags.models.iter().find(|m| full(&m.name) == full(name)) {
-        let resp = request_client()?.post(format!("{host}/api/show"))
-            .json(&serde_json::json!({ "name": taken.name })).send().await?;
-        let show: ShowResponse = checked(resp).await?.json().await?;
-        let num_ctx = show.parameters.as_deref().and_then(|p| parameter_u64(p, "num_ctx"));
-        return Ok(ContextCopy { created: false, num_ctx });
+        return Ok(ContextCopy { created: false, num_ctx: model_num_ctx(host, &taken.name).await? });
     }
     let client = client_builder()
         .connect_timeout(PULL_CONNECT_TIMEOUT)

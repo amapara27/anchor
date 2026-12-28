@@ -425,6 +425,25 @@ try{
     session=null;await quitApp(child);
     await wait(()=>!alive(pid),'quitting during '+name+' stops the server Anchor started',5000);
   }
+  checkpoint('server-log-reports-a-cut-and-never-blocks-startup');
+  {
+    const logFile=path.join(managedDir,'ollama.log');
+    const {env,pid}=await startManaged();
+    await invoke('prompt_cuts');
+    const {value}=await invoke('create_conversation',{model:'managed:1b'});
+    await invoke('run_chat',{conversationId:value.id,model:'managed:1b',content:'cut stream 2',onEvent});
+    assert.match(await readFile(logFile,'utf8'),/truncating input prompt/);
+    // The window's own poll may take the cut first; then the title bar shows it.
+    await wait(async()=>(await invoke('prompt_cuts')).value.some(c=>c.prompt_tokens===9120&&c.kept_tokens===4096)||await execute('return document.body.innerText.includes("prompt cut")'),'the cut is reported');
+    session=null;await quitApp(child);
+    await wait(()=>!alive(pid),'the server stops',5000);
+    // A folder in the log's place can't be removed or written.
+    await rm(logFile);await mkdir(logFile);
+    const next=await startManaged();
+    session=null;await quitApp(child);
+    await wait(()=>!alive(next.pid),'the server without a log stops',5000);
+    await rm(logFile,{recursive:true});
+  }
   checkpoint('quit-leaves-a-server-the-cli-is-using');
   {
     const {env,pid}=await startManaged();

@@ -12,6 +12,7 @@ import { ModelSelect } from "./ui/ModelSelect";
 import { Select } from "./ui/Select";
 import { Meter } from "./ui/SegmentedBar";
 import { ChatMessage } from "./ChatMessage";
+import { cutReplyNote } from "./LoadedContext";
 import { ConfirmDialog } from "./ui/ConfirmDialog";
 import { PlusIcon, SendIcon, StopIcon } from "./icons";
 
@@ -300,6 +301,7 @@ function MessageList({
   error?: string;
   onRegenerate?: (messageId: string) => void;
 }) {
+  const { cuts } = useResidency();
   const scrollRef = useRef<HTMLDivElement>(null);
   const followOutput = useRef(true);
   const lastScrollTop = useRef(0);
@@ -339,6 +341,7 @@ function MessageList({
               message={m}
               streaming={running && last}
               loadingModel={loadingModel}
+              cutNote={cutReplyNote(messages, i, cuts)}
               // Only the newest answer: rewinding an earlier one would discard
               // every turn after it, which no button should do by surprise.
               onRegenerate={last && onRegenerate ? () => onRegenerate(m.id) : undefined}

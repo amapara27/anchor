@@ -14,10 +14,11 @@ Memory fit and speed don't tell you everything about a local model. This page co
 | [Long prompts](#long-prompts) | How long until it answers when the prompt is long? | **Explore**, an installed model, **Long prompts** |
 | [Early rules](#early-rules) | Does this model still follow my instructions late in a long chat? | **Explore**, an installed model, **Early rules** |
 | [New models](#new-models) | Is there a new model I can run? | **Explore**, **Installed** |
-| [Larger-context copy](#larger-context-copy) | Why does another app cut my prompts? | **Explore**, an installed model, **Use from other apps** |
+| [Cut prompts](#cut-prompts) | Did the model see my whole prompt? | The **loaded** button in the title bar, the loaded model in **Explore**, and **Try** |
+| [Larger-context copy](#larger-context-copy) | How do I give another app a larger context? | **Explore**, an installed model, **Use from other apps** |
 | [Prompt cache limit](#prompt-cache-limit) | Why does Ollama's memory keep growing? | Automatic |
 
-Compare is also in the terminal (`anchor models compare`). The checks and the copy button are in the desktop app only, and they work on Ollama models.
+Compare is also in the terminal (`anchor models compare`). The checks, the cut-prompt notes and the copy button are in the desktop app only, and they work on Ollama models.
 
 The checks run one at a time, keep going when you leave the page, and can be stopped from the bar at the bottom of the window. A stopped run isn't saved. Results stay on your Mac and belong to one exact model build. After a model is updated, Anchor says it has been updated since it was last checked. Nothing reruns by itself.
 
@@ -146,6 +147,26 @@ When a model that is new to Ollama's library fits this Mac, one line at the top 
 - The fit is an estimate from the published download size, and it says nothing about how good a model is.
 - To stop the check, turn off **Check for new models once a day** in **Settings**, **Privacy & sharing**.
 
+## Cut prompts
+
+When a prompt is longer than the context a model was loaded with, Ollama cuts it and answers anyway. The app that sent it gets no error, so the model looks like it forgot or ignored something. Anchor shows this in three places:
+
+- **Before it happens:** the **loaded** button in the title bar and the model's page in **Explore** say how much context the model was loaded with. If the model supports more and twice as much would fit on the GPU, they add that longer prompts are cut.
+- **When it happens:** the same two places say, for example, "Ollama cut a prompt from 9,120 to 4,096 tokens at 14:32." Only the latest one is shown, until you dismiss it. **Use a larger context** opens the model's page, where you can make a [larger-context copy](#larger-context-copy).
+- **In Try:** a note under the reply when Ollama didn't read the whole chat.
+
+**How it works.** The loaded context is what Ollama reports for the running model. Cuts come from Ollama's log, where it writes one line for each. Anchor looks for new lines every 5 seconds while its window is visible, in `~/.ollama/logs/server.log` for the Ollama app and in `ollama.log` in Anchor's own data folder for a server Anchor started. It keeps only the time and the two token counts, and forgets them when you quit.
+
+In Try, Anchor also counts the words it sent. Every word takes at least one token, so if Ollama read fewer tokens than there were words, part of the chat was cut.
+
+**What to keep in mind.**
+- No notice doesn't prove that nothing was cut. When a chat with many messages gets too long, Ollama drops the oldest ones without a line in its normal log. In other apps Anchor can't see that. In Try it only notices when a large part is missing.
+- The number after "to" can be about half the context, because Ollama leaves room for the answer.
+- The log doesn't name the model. Anchor names it only when the cut is a few seconds old and exactly one model is loaded.
+- It works for a server on this Mac that the Ollama app or Anchor started. A server you start in a terminal, or one the `anchor` command started, writes its log elsewhere or nowhere.
+- The wording was checked against Ollama 0.40.15. If a version words the line differently, Anchor shows nothing.
+- `ollama.log` is replaced each time Anchor starts the server. It is Ollama's normal log and stays on your Mac.
+
 ## Larger-context copy
 
 *Context* is how much text a model can take into account at once. Other apps often don't ask Ollama for a size, so they get its default, and a longer prompt is cut without an error. **Create** `model-32k` makes a copy of the model that always loads with the context picked at the top of Explore. Choose the copy's name in the other app.
@@ -154,7 +175,7 @@ When a model that is new to Ollama's library fits this Mac, one line at the top 
 
 **What to keep in mind.**
 - A larger context needs more memory while the model is loaded. Anchor warns you when it doesn't fit, but still lets you create the copy.
-- The copy's own page still shows Ollama's default context, not the one it was made with.
+- The copy's own page says which context it loads with, such as "Loads with 32K in other apps." An app that asks for its own size still gets that size.
 - If you update the original later, the copy keeps the old weights. Remove it and create it again.
 - Storage counts shared files once under **On disk**, but each model's own size is shown in full. **Not used in Anchor** counts only what removing those models would free.
 

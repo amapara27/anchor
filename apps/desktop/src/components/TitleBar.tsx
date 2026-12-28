@@ -11,7 +11,7 @@ import iconLight from "../assets/icon-light.png";
  * (`pl-20`) and make the whole strip a drag region. Interactive children opt out
  * of dragging by simply not carrying the `data-tauri-drag-region` attribute.
  */
-export function TitleBar({ onOpenPalette, collapsed, onToggleSidebar }: { onOpenPalette: () => void; collapsed: boolean; onToggleSidebar: () => void }) {
+export function TitleBar({ onOpenPalette, onOpenModel, collapsed, onToggleSidebar }: { onOpenPalette: () => void; onOpenModel: (id: string) => void; collapsed: boolean; onToggleSidebar: () => void }) {
   const { status, loading } = useServerStatus();
   const { theme, toggle } = useTheme();
   const reachable = status?.reachable ?? false;
@@ -44,7 +44,7 @@ export function TitleBar({ onOpenPalette, collapsed, onToggleSidebar }: { onOpen
       </button>
 
       {/* What's resident in RAM right now, with an eject. */}
-      <div className="titlebar-residency"><ResidencyPill /></div>
+      <div className="titlebar-residency"><ResidencyPill local={status?.local ?? false} onOpenModel={onOpenModel} /></div>
 
       {/* Live Ollama reachability — the one always-on status in the app. */}
       <div
