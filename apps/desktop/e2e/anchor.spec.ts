@@ -2806,3 +2806,36 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(loaded.getByRole('button',{name:/^Create /})).toHaveCount(0);
   });
 }
+
+test('one Escape closes one layer when the Mac web view repeats it',async({page})=>{
+  await page.addInitScript(()=>window.addEventListener('keydown',e=>{if(e.isTrusted) (window as any).__pressed=e.timeStamp;},true));
+  await boot(page);
+  // Chromium sends a key once. The Mac web view sends an unhandled one again, with the same time stamp.
+  const escape=async()=>{
+    await page.keyboard.press('Escape');
+    await page.evaluate(()=>{for(let i=0;i<2;i++){
+      const repeat=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true});
+      Object.defineProperty(repeat,'timeStamp',{value:(window as any).__pressed});
+      (document.activeElement??document.body).dispatchEvent(repeat);
+    }});
+  };
+  const row=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}),inspector=page.getByRole('region',{name:'Model inspector'});
+  await row.click();
+  const remove=page.getByRole('button',{name:'Remove model',exact:true});
+  await remove.click();await expect(page.getByRole('alertdialog')).toBeVisible();
+  await escape();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(inspector).toBeVisible();await expect(remove).toBeFocused();
+
+  await page.evaluate(id=>{
+    (window as any).__e2e.running=[{name:id,digest:null,size:2*1024**3,size_vram:null,context_length:4096}];
+    document.dispatchEvent(new Event('visibilitychange'));
+  },catalog[0].id);
+  await page.getByRole('button',{name:/^1 loaded/}).click();await expect(page.getByRole('dialog')).toBeVisible();
+  await escape();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(inspector).toBeVisible();
+
+  await escape();
+  await expect(inspector).toHaveCount(0);await expect(row).toBeFocused();
+});
