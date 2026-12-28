@@ -28,7 +28,9 @@ type Sort = "decode" | "tools" | "wait";
 const waitTitle = (wait: PromptWait) => wait.sizes
   .map(s => `${formatContext(s.num_ctx)}: ${seconds(s.first_ms)} first time, ${seconds(s.next_ms)} next turn`).join("\n");
 
-export function ModelsHub({openModel, initialTab = "installed", onTabChange, onTry, onBenchmark, onCompareBusy}: {
+export function ModelsHub({shown, openModel, initialTab = "installed", onTabChange, onTry, onBenchmark, onCompareBusy}: {
+  /** Pages stay mounted when you leave them, so this says whether Explore is on screen. */
+  shown: boolean;
   openModel: {id: string; nonce: number} | null; initialTab?: ModelsTab;
   onCompareBusy?: (busy: boolean) => void;
   onTabChange: (tab: ModelsTab) => void;
@@ -127,7 +129,7 @@ export function ModelsHub({openModel, initialTab = "installed", onTabChange, onT
         <a href="https://ollama.com/download" onClick={e => { e.preventDefault(); void openUrl(e.currentTarget.href); }} className="text-accent-text underline underline-offset-4">Install Ollama</a></div>}
       <Tabs ariaLabel="Models view" value={tab === "browse" ? "discover" : tab} onChange={switchTab} items={[{key:"installed",label:"Installed",count:installed.length},{key:"discover",label:"Find"},{key:"compare",label:"Compare"}]} />
       <div className={"model-workspace " + (active && tab !== "compare" ? "has-inspector" : "")}><div className="model-content flex min-w-0 flex-col gap-5">
-      {tab === "installed" && <NewModelsNotice installed={installed.map(m => m.id)} onSee={m => { switchTab("discover"); setFindMode("browse"); setSelected(m); }} />}
+      {tab === "installed" && <NewModelsNotice shown={shown} installed={installed.map(m => m.id)} onSee={m => { switchTab("discover"); setFindMode("browse"); setSelected(m); }} />}
       {tab === "installed" && <div className="flex flex-wrap items-center gap-3">
         <label className="flex h-8 min-w-[180px] flex-1 items-center gap-2 rounded-control border border-hair bg-inset px-3 transition-colors hover:border-hair2 focus-within:border-hair2 focus-within:ring-2 focus-within:ring-accent-line"><SearchIcon className="size-3.5 text-fg-muted" /><input aria-label="Search installed models" placeholder="Search installed models…" value={query} onChange={e => setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-fg-subtle" /></label>
         <div className="button-group"><button aria-pressed={fitsOnly} onClick={() => setFitsOnly(v=>!v)}>Fits at {formatContext(fitCtx)}</button></div>

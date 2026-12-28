@@ -9,8 +9,8 @@ import { parseSize } from "../lib/format";
 const LINK = "text-accent-text underline underline-offset-4";
 
 /** One line saying a model new to Ollama's library fits this Mac. */
-export function NewModelsNotice({ installed, onSee }: { installed: string[]; onSee: (m: LibraryModel) => void }) {
-  const { found, dismiss } = useNewModels(installed.length > 0);
+export function NewModelsNotice({ shown, installed, onSee }: { shown: boolean; installed: string[]; onSee: (m: LibraryModel) => void }) {
+  const { found, dismiss } = useNewModels(shown && installed.length > 0);
   const { profile } = useHardwareProfile();
   const context = useFitContext();
   const [open, setOpen] = useState(false);

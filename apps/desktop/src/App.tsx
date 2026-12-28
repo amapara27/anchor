@@ -89,7 +89,7 @@ function Workspace() {
     </nav>
     {/* Mounted once per tool: navigation never discards a running job or draft. */}
     {Array.from(visited).map(page => <main key={page} hidden={tab !== page} className={tab !== page ? "hidden" : "flex min-h-0 flex-1 overflow-hidden"}>
-      {page === "models" ? <ModelsHub openModel={openModel} initialTab={modelsTab} onTabChange={setModelsTab} onTry={tryModel} onCompareBusy={setComparisonBusy} onBenchmark={id => { setBenchModel({id, nonce: Date.now()}); navigate("benchmarks"); }} /> :
+      {page === "models" ? <ModelsHub shown={tab === "models"} openModel={openModel} initialTab={modelsTab} onTabChange={setModelsTab} onTry={tryModel} onCompareBusy={setComparisonBusy} onBenchmark={id => { setBenchModel({id, nonce: Date.now()}); navigate("benchmarks"); }} /> :
        page === "chat" ? <ChatWorkspace /> :
        <div className="scrollbar-slim min-w-0 flex-1 overflow-y-auto"><div className="tool-page">
          {page === "storage" && <StoragePage />}
