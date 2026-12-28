@@ -23,6 +23,7 @@ pub mod hugging_face;
 pub mod library;
 pub mod ollama;
 pub mod prompt_cut;
+pub mod prompt_set;
 pub mod prompt_wait;
 pub mod server;
 pub mod status;
@@ -34,6 +35,7 @@ pub use bench::{BenchProgress, RepeatsMode, Scenario, CATALOG, SUITE_ID, SUITE_V
 pub use db::{Conversation, Preset, StoredMessage, DEFAULT_PRESET_ID};
 pub use chat::ChatEvent;
 pub use comparison::{Choice, ComparedAnswer, ComparedModel, ComparedPrompt, Comparison};
+pub use prompt_set::PromptSet;
 pub use prompt_wait::{PromptWait, PromptWaitSize};
 pub use rule_check::RuleCheck;
 pub use tool_check::{ToolCheck, ToolCheckProgress};

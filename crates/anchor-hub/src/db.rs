@@ -547,6 +547,27 @@ pub(crate) fn delete_comparison(conn: &Connection, id: &str) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn save_prompt_set(conn: &Connection, set: &crate::PromptSet) -> Result<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO prompt_sets (id, name, prompts_json) VALUES (?1, ?2, ?3)",
+        rusqlite::params![set.id, set.name, serde_json::to_string(&set.prompts)?],
+    )?;
+    Ok(())
+}
+
+pub(crate) fn list_prompt_sets(conn: &Connection) -> Result<Vec<crate::PromptSet>> {
+    let mut stmt = conn.prepare("SELECT id, name, prompts_json FROM prompt_sets ORDER BY name COLLATE NOCASE, id")?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    rows.into_iter().map(|(id, name, prompts)| Ok(crate::PromptSet { id, name, prompts: serde_json::from_str(&prompts)? })).collect()
+}
+
+pub(crate) fn delete_prompt_set(conn: &Connection, id: &str) -> Result<()> {
+    conn.execute("DELETE FROM prompt_sets WHERE id = ?1", [id])?;
+    Ok(())
+}
+
 /// Brings the database up to [`SCHEMA_VERSION`]. Idempotent.
 ///
 /// Uses SQLite's built-in `user_version` pragma rather than a migrations table:

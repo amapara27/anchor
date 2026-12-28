@@ -33,6 +33,9 @@ pub struct ComparedAnswer {
 pub struct ComparedPrompt {
     pub prompt: String,
     pub answers: Vec<ComparedAnswer>,
+    /// Whether a prompt set shows the second model's answer first.
+    #[serde(default)]
+    pub swapped: bool,
     /// `None` until it is judged.
     pub choice: Option<Choice>,
 }
@@ -41,6 +44,8 @@ pub struct ComparedPrompt {
 pub struct Comparison {
     pub id: String,
     pub created_ms: i64,
+    /// The prompt set it ran, with the models hidden until every prompt is judged.
+    pub set_name: Option<String>,
     pub models: Vec<ComparedModel>,
     pub prompts: Vec<ComparedPrompt>,
 }

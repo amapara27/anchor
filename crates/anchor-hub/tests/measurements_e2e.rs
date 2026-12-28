@@ -1194,8 +1194,9 @@ async fn three_models_are_compared_one_at_a_time_and_the_choice_is_saved() {
     let mut comparison = Comparison {
         id: "one".into(),
         created_ms: 1000,
+        set_name: None,
         models: ids.iter().map(|m| ComparedModel { model: m.to_string(), digest: None }).collect(),
-        prompts: vec![ComparedPrompt { prompt: "Why?".into(), answers: results.into_iter().map(|(_, text, stats)| ComparedAnswer { text, stats }).collect(), choice: Some(Choice::C) }],
+        prompts: vec![ComparedPrompt { prompt: "Why?".into(), answers: results.into_iter().map(|(_, text, stats)| ComparedAnswer { text, stats }).collect(), swapped: false, choice: Some(Choice::C) }],
     };
     registry.save_comparison(&comparison).unwrap();
     // Changing your mind replaces the first save, and newer comparisons come first.
@@ -1218,5 +1219,24 @@ async fn three_models_are_compared_one_at_a_time_and_the_choice_is_saved() {
     two.prompts[0].choice = Some(Choice::C);
     assert!(registry.save_comparison(&two).is_err());
     assert_eq!(registry.comparisons().unwrap().len(), 1);
+    let _ = std::fs::remove_file(db);
+}
+
+#[test]
+fn prompt_sets_are_saved_edited_and_deleted_with_one_to_twenty_prompts() {
+    use anchor_hub::PromptSet;
+    let db = std::env::temp_dir().join(format!("anchor-sets-{}-{}.db", std::process::id(), FIXTURES.fetch_add(1, Ordering::Relaxed)));
+    let registry = Registry::open_with_host(db.clone(), "http://127.0.0.1:9").unwrap();
+    let set = |id: &str, name: &str, prompts: usize| PromptSet { id: id.into(), name: name.into(), prompts: (1..=prompts).map(|n| format!("Prompt {n}")).collect() };
+    registry.save_prompt_set(&set("1", "work", 20)).unwrap();
+    registry.save_prompt_set(&set("2", "Email", 1)).unwrap();
+    registry.save_prompt_set(&set("1", "Work", 3)).unwrap();
+    for refused in [set("3", "Empty", 0), set("3", "Too many", 21), set("3", "  ", 2), PromptSet { prompts: vec!["One".into(), "  ".into()], ..set("3", "Blank", 1) }] {
+        assert!(registry.save_prompt_set(&refused).is_err(), "{}", refused.name);
+    }
+    let sets = registry.prompt_sets().unwrap();
+    assert_eq!(sets.iter().map(|s| (s.id.as_str(), s.name.as_str(), s.prompts.len())).collect::<Vec<_>>(), [("2", "Email", 1), ("1", "Work", 3)]);
+    registry.delete_prompt_set("2").unwrap();
+    assert_eq!(registry.prompt_sets().unwrap().len(), 1);
     let _ = std::fs::remove_file(db);
 }
