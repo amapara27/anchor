@@ -24,6 +24,7 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
   const { list: saved } = useSavedComparisons();
   const { running: runningSet } = usePromptSets();
 
+  const [mode, setMode] = useState<"one" | "set">("one");
   const [picked, setPicked] = useState(["", ""]);
   const [prompt, setPrompt] = useState("");
   const [saveError, setSaveError] = useState("");
@@ -31,7 +32,12 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
   useEffect(() => { onBusy?.(running); }, [running, onBusy]);
 
   const distinct = picked.every(Boolean) && new Set(picked).size === picked.length;
-  const canRun = distinct && prompt.trim().length > 0 && !running && !runningSet;
+  const missing = runningSet ? "A prompt set is running."
+    : !distinct ? `Choose ${picked.length > 2 ? "three" : "two"} models.`
+    : !prompt.trim() ? "Write a prompt." : "";
+  // Prompt sets never download, so a pick that isn't installed counts as none there.
+  const installed = models.filter((m) => m.status === "installed");
+  const pair = picked.slice(0, 2).map((id) => (installed.some((m) => m.id === id) ? id : ""));
   const allDone = slots.length > 0 && slots.every((s) => s.phase === "done");
   const choice = saved.find((c) => c.id === started?.id)?.prompts[0].choice;
 
@@ -73,23 +79,31 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
       {/* Setup */}
       <div className="comparison-setup">
         <div className="flex flex-col items-stretch gap-4 lg:flex-row lg:items-start">
-          {picked.map((id, i) => (
+          {(mode === "set" ? pair : picked).map((id, i) => (
             <ModelPicker
               key={i}
               label={`Model ${"ABC"[i]}`}
               value={id}
               onChange={(next) => setPicked((p) => p.map((old, j) => (j === i ? next : old)))}
-              models={models}
+              models={mode === "set" ? installed : models}
               disabledIds={picked.filter((_, j) => j !== i)}
-              disabled={running || loading}
+              disabled={running || runningSet != null || loading}
             />
           ))}
         </div>
-        <Button variant="text" className="mt-2 -ml-3" disabled={running} onClick={() => setPicked((p) => (p.length > 2 ? p.slice(0, 2) : [...p, ""]))}>
-          {picked.length > 2 ? "Remove model C" : "Add a model"}
-        </Button>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <div role="group" aria-label="What to run" className="button-group">
+            <button aria-pressed={mode === "one"} onClick={() => setMode("one")}>One prompt</button>
+            <button aria-pressed={mode === "set"} onClick={() => { setMode("set"); setPicked((p) => p.slice(0, 2)); }}>Prompt set</button>
+          </div>
+          {mode === "one" && <Button variant="text" disabled={running} onClick={() => setPicked((p) => (p.length > 2 ? p.slice(0, 2) : [...p, ""]))}>
+            {picked.length > 2 ? "Remove model C" : "Add a model"}
+          </Button>}
+        </div>
 
-        <div className="mt-4">
+        {/* Hidden, not removed: a half-written set or prompt survives switching. */}
+        <div hidden={mode !== "set"} className="mt-6"><PromptSets picked={pair} busy={running} /></div>
+        <div hidden={mode !== "one"} className="mt-4">
           <label
             htmlFor="comparison-prompt"
             className="mb-1.5 block label-caps"
@@ -105,30 +119,31 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
             placeholder={`Ask ${picked.length > 2 ? "all three" : "both"} models the same thing…`}
             className="scrollbar-slim w-full resize-y rounded-lg border border-hair bg-inset px-3 py-2.5 text-[13px] text-fg transition-colors placeholder:text-fg-subtle hover:border-hair2 focus:border-hair2 focus:outline-none focus:ring-2 focus:ring-accent-line disabled:opacity-60"
           />
-        </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-          <p className="text-xs text-fg-subtle">
-            Runs one model at a time. Missing models download first.
-            <span className="mt-1 block">{picked.length > 2 ? "All three" : "Both"} use the same fixed settings, with randomness off.</span>
-          </p>
-          {running && <Button variant="ghost" onClick={stop}>Stop comparison</Button>}
-          <Button variant="primary" onClick={() => run(picked, prompt, context)} disabled={!canRun}>
-            {running ? (
-              <>
-                <Spinner /> Comparing…
-              </>
-            ) : (
-              <>
-                <PlayIcon className="size-4" /> Run comparison
-              </>
-            )}
-          </Button>
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-fg-subtle">
+              Runs one model at a time. Missing models download first.
+              <span className="mt-1 block">{picked.length > 2 ? "All three" : "Both"} use the same fixed settings, with randomness off.</span>
+            </p>
+            {running && <Button variant="ghost" onClick={stop}>Stop comparison</Button>}
+            {!running && missing && <p id="comparison-missing" className="ml-auto text-[13px] text-fg-muted">{missing}</p>}
+            <Button variant="primary" aria-describedby={missing ? "comparison-missing" : undefined} onClick={() => run(picked, prompt, context)} disabled={running || missing !== ""}>
+              {running ? (
+                <>
+                  <Spinner /> Comparing…
+                </>
+              ) : (
+                <>
+                  <PlayIcon className="size-4" /> Run comparison
+                </>
+              )}
+            </Button>
+          </div>
         </div>
       </div>
 
       {/* Results */}
-      {started && (
+      {mode === "one" && started && (
         <div className="flex flex-col gap-4">
           <div className="flex min-h-8 items-center justify-between">
             <h3 className="text-[15px] font-semibold tracking-tight">Results</h3>
@@ -161,7 +176,6 @@ export function ModelComparison({onBusy}: {onBusy?: (busy: boolean) => void}) {
         </div>
       )}
 
-      <PromptSets busy={running} />
       <PastComparisons />
     </div>
   );

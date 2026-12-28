@@ -3,6 +3,9 @@ import type { ComparedPrompt, Comparison } from "../types";
 import { saveComparison } from "../lib/useSavedComparisons";
 import { AnswerText, CutOff, Numbers } from "./ComparisonPane";
 
+/** The fewest wins that can be clear: 5 to 0 still gives p = 0.0625. */
+export const FEWEST_CLEAR = 6;
+
 /** Two-sided sign test: how likely a split at least this uneven is if neither model were preferred. */
 function signTest(wins: number, losses: number) {
   const n = wins + losses;
@@ -20,7 +23,7 @@ export function judgeSet({ models, prompts }: Comparison) {
   const [a, b] = models.map(m => m.model), [won, lost] = [count("a"), count("b")];
   return {
     counts: `${a} won ${won}, ${b} won ${lost}, ${count("same")} about the same.`,
-    verdict: signTest(won, lost) < 0.05 ? `You preferred ${won > lost ? a : b}` : "Too close to call",
+    verdict: signTest(won, lost) < 0.05 ? `You preferred ${won > lost ? a : b}` : won + lost < FEWEST_CLEAR ? "Too few to call" : "Too close to call",
   };
 }
 
