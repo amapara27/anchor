@@ -1,6 +1,7 @@
 import type { ToolCheck, ToolCheckAnswer, ToolCheckCall } from "../types";
 import { startToolCheck, stopToolCheck, useToolCheck } from "../lib/useToolCheck";
 import { OUTDATED, useSavedChecks } from "../lib/useSavedChecks";
+import { CheckRow, Figure, noResult } from "./CheckRow";
 import { ChevronRightIcon } from "./icons";
 
 const KINDS = [
@@ -19,17 +20,14 @@ export function ToolCheckSection({ model, ollamaVersion }: { model: string; olla
   const { running, progress, failed, saved } = useToolCheck(model);
   const mine = running === model;
   const outdated = useSavedChecks()[model]?.tool_check_outdated;
-  return <section aria-label="Tool calls" className="flex flex-col gap-3 border-t border-hair pt-4">
-    <div className="flex items-baseline justify-between gap-3 text-[13px]">
-      <h3 className="text-fg-muted">Tool calls</h3>
-      {mine
-        ? <span className="flex items-baseline gap-2 text-[12px]"><span className="text-fg-muted">{progress ? `Question ${progress.done + 1} of ${progress.total}` : "Starting…"}</span><button onClick={stopToolCheck} className="text-accent-text">Stop</button></span>
-        : <button disabled={running != null} title={running ? "Another model is being checked" : undefined} onClick={() => void startToolCheck(model)} className="text-[12px] text-accent-text disabled:text-fg-subtle">{saved ? "Check again" : "Check tool calls"}</button>}
-    </div>
-    {failed?.model === model && <p role="alert" className="text-[12px] text-danger">{failed.message}</p>}
+  const version = saved?.ollama_version;
+  return <CheckRow name="Tool calls" done={!!saved} busy={running != null} onStart={() => void startToolCheck(model)} onStop={stopToolCheck}
+    progress={mine ? progress ? `Question ${progress.done + 1} of ${progress.total}` : "Starting…" : null}
+    value={saved ? <Figure>{saved.answers.filter(a => a.outcome === "right").length} of {saved.answers.length}</Figure> : noResult(saved, outdated)}
+    note={version && ollamaVersion && version !== ollamaVersion && "stale"} error={failed?.model === model && failed.message}>
     {saved ? <Result check={saved} current={ollamaVersion} /> :
-      saved === null && !mine && (outdated ? <p className="text-xs leading-relaxed text-warn">{OUTDATED}</p> : <p className="text-xs leading-relaxed text-fg-muted">Coding agents and assistants work by calling tools. This asks 50 fixed questions, which takes from one to several minutes, and shows every call that was wrong.</p>)}
-  </section>;
+      (outdated ? <p className="text-xs leading-relaxed text-warn">{OUTDATED}</p> : <p className="text-xs leading-relaxed text-fg-muted">Coding agents and assistants work by calling tools. This asks 50 fixed questions, which takes from one to several minutes, and shows every call that was wrong.</p>)}
+  </CheckRow>;
 }
 
 function Result({ check, current }: { check: ToolCheck; current: string | null }) {

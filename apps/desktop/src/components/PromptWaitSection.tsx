@@ -3,6 +3,7 @@ import { formatContext } from "../lib/format";
 import { hardwareHint, type HintModel } from "../lib/hint";
 import { OUTDATED, useSavedChecks } from "../lib/useSavedChecks";
 import { startPromptWait, stopPromptWait, usePromptWait } from "../lib/usePromptWait";
+import { CheckRow, Figure, noResult } from "./CheckRow";
 
 const SIZES = [4096, 16384, 32768];
 
@@ -22,18 +23,18 @@ export function PromptWaitSection({ model, hardware, ollamaVersion }: {
   const tierAt = (s: number) => hardwareHint(model, hardware, s).tier;
   const sizes = possible.filter(s => ["ok", "tight"].includes(tierAt(s)));
   const leftOut = possible.filter(s => !sizes.includes(s));
-  return <section aria-label="Long prompts" className="flex flex-col gap-3 border-t border-hair pt-4">
-    <div className="flex items-baseline justify-between gap-3 text-[13px]">
-      <h3 className="text-fg-muted">Long prompts</h3>
-      {mine
-        ? <span className="flex items-baseline gap-2 text-[12px]"><span className="text-fg-muted">{size ? `Measuring ${formatContext(size)}…` : "Starting…"}</span><button onClick={stopPromptWait} className="text-accent-text">Stop</button></span>
-        : <button disabled={running != null || sizes.length === 0} title={running ? "Another model is being measured" : undefined} onClick={() => void startPromptWait(model.id, sizes)} className="text-[12px] text-accent-text disabled:text-fg-subtle">{result ? "Measure again" : "Measure wait"}</button>}
-    </div>
-    {failed?.model === model.id && <p role="alert" className="text-[12px] text-danger">{failed.message}</p>}
+  const version = result?.ollama_version;
+  // 16K is what the model table shows; without it, the largest size that worked.
+  const shown = result?.sizes.find(s => s.num_ctx === 16384) ?? result?.sizes[result.sizes.length - 1];
+  return <CheckRow name="Long prompts" done={!!result} busy={running != null} disabled={sizes.length === 0} onStart={() => void startPromptWait(model.id, sizes)} onStop={stopPromptWait}
+    progress={mine ? size ? `Measuring ${formatContext(size)}…` : "Starting…" : null}
+    value={result ? shown && <Figure>{seconds(shown.first_ms)} at {formatContext(shown.num_ctx)}</Figure> : sizes.length === 0 && tierAt(possible[0]) !== "unknown" ? "Doesn't fit" : noResult(result, outdated)}
+    note={[result?.failed.length ? `${result.failed.length} failed` : "", version && ollamaVersion && version !== ollamaVersion ? "stale" : ""].filter(Boolean).join(", ")}
+    error={failed?.model === model.id && failed.message}>
     {result ? <Result result={result} current={ollamaVersion} /> :
-      result === null && !mine && (outdated ? <p className="text-xs leading-relaxed text-warn">{OUTDATED}</p> : sizes.length > 0 && <p className="text-xs leading-relaxed text-fg-muted">Coding agents send long prompts, and a model reads all of it before it answers. This measures that wait with the context mostly full, at {sizeList(sizes)}. Large sizes can take a few minutes.</p>)}
+      (outdated ? <p className="text-xs leading-relaxed text-warn">{OUTDATED}</p> : sizes.length > 0 && <p className="text-xs leading-relaxed text-fg-muted">Coding agents send long prompts, and a model reads all of it before it answers. This measures that wait with the context mostly full, at {sizeList(sizes)}. Large sizes can take a few minutes.</p>)}
     {leftOut.length > 0 && <p className="text-xs leading-relaxed text-fg-muted">Left out, {tierAt(leftOut[0]) === "unknown" ? "memory capacity unknown" : "not enough GPU memory"}: {sizeList(leftOut)}.</p>}
-  </section>;
+  </CheckRow>;
 }
 
 function Result({ result, current }: { result: PromptWait; current: string | null }) {
@@ -48,6 +49,6 @@ function Result({ result, current }: { result: PromptWait; current: string | nul
     {result.failed.map(message => <p key={message} role="alert" className="text-[12px] text-danger">{message}</p>)}
     <p className="text-xs leading-relaxed text-fg-muted">First token is how long until it starts when all the text is new. Next turn is the same wait when the chat continues and earlier text can be reused. Decode speed is how fast it wrote that next answer, in tokens per second.</p>
     {reread.length > 0 && <p className="text-xs leading-relaxed text-fg-muted">At {sizeList(reread.map(s => s.num_ctx))} the next turn reused little of the earlier text, so most of it was read again.</p>}
-    <p className="text-xs leading-relaxed text-fg-muted">For this Mac, this build and {version ? `Ollama ${version}` : "the Ollama version used"}.{version && current && version !== current && <span className="text-warn"> Ollama is now {current}, so measure again.</span>}</p>
+    <p className="text-xs leading-relaxed text-fg-muted">For this Mac, this build and {version ? `Ollama ${version}` : "the Ollama version used"}.{version && current && version !== current && <span className="text-warn"> Ollama is now {current}, so check again.</span>}</p>
   </div>;
 }

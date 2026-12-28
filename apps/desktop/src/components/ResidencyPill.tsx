@@ -89,7 +89,7 @@ export function ResidencyPill({ local, onOpenModel }: {
           aria-label="Models in memory"
           className="absolute right-0 top-[calc(100%+8px)] z-50 w-[288px] animate-fade-in outline-none rounded-[var(--radius-card)] border border-hair bg-surface p-1.5 shadow-(--shadow-overlay)"
         >
-          {notice && <div className="px-2 pb-2 pt-1 text-[11px] leading-[1.45] text-fg-muted"><PromptCutNotice onOpenModel={openModel} /></div>}
+          {notice && <div className="px-2 pb-2 pt-1 text-[11px] leading-[1.45] text-fg-muted"><PromptCutNotice hardware={local ? profile : null} onOpenModel={openModel} /></div>}
           {!empty && <div className="flex items-center gap-2 px-2 pb-1.5 pt-1">
             <span className="label-caps">In memory</span>
             <button

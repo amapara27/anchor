@@ -62,9 +62,9 @@ Open **Explore** to browse a curated catalog (filter by name, publisher or use c
 - **One context for every verdict.** Pick 2K to 128K in the header and every column, filter and inspector re-judges at that context (capped at the model's own limit).
 - **Full breakdown.** Weights, KV cache, compute buffer and OS reserve before you spend disk or memory finding out the hard way. The KV term is checked against Ollama's own allocations; see [fit methodology](docs/fit-methodology.md).
 - **Per-quant table.** Every published quantization of a model size with its download, estimated RAM and headroom, so you can pick the variant that fits.
-- **Predicted vs observed.** After a measurement, the inspector shows the estimate next to what Ollama actually allocated.
+- **Predicted vs observed.** After a decode speed check, the inspector shows the estimate next to what Ollama actually allocated.
 - **Models from Hugging Face.** Paste a repo's link or name to see its GGUF versions with size and fit, then download one through Ollama.
-- **Larger-context copy.** One click makes a copy of an installed Ollama model that loads with the context you picked, for apps that don't set one. It shares the original's weights, so it takes almost no extra disk space.
+- **Larger-context copy.** One click makes a copy of an installed Ollama model that loads with the context you picked, for apps that don't set one. When a prompt was cut, it is offered at the largest size that fits on the GPU. It shares the original's weights, so it takes almost no extra disk space.
 - **Cut prompts.** Shows how much context each loaded model really has, and says when Ollama cut a prompt that didn't fit, which it otherwise does without an error.
 - **Tool-call check.** Asks an installed Ollama model 50 fixed questions and counts the calls that were right, right but the wrong type, or wrong. Every miss shows what was expected and what the model sent. The questions come from the public [BFCL](https://github.com/ShishirPatil/gorilla) set.
 - **Long prompts.** Measures how long an installed Ollama model takes to start answering when a 4K, 16K or 32K context is mostly full, first with new text and then as the chat continues. It also records how fast the model writes at that depth. Sizes that would not fit in memory are left out.
@@ -85,7 +85,7 @@ How the checks and copies work, and their limits: [Checking and comparing models
 
 Run nine text workloads (classification, summarization, explanation, creative writing, document Q&A, detailed replies, reasoning and code generation) on **Ollama** or the optional **MLX** runtime. Pick a model, then **Run suite**. Fast and Thorough control the repeat budget.
 
-The headline numbers are **decode speed after the first token** and **TTFT**, the wait from request dispatch to first output. A live waveform shows chunks/s during the run. In **Explore**, sort your models by the **decode** column to see which run fastest.
+The headline numbers are **decode speed after the first token** and **first token**, the wait from request dispatch to first output (TTFT). A live waveform shows chunks/s during the run. In **Explore**, sort your models by the **decode speed** column to see which run fastest.
 
 <picture>
   <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/bench-ollama-light.png">
@@ -130,7 +130,7 @@ A real scan of Ollama's on-disk store: total size, savings from shared files, wh
 
 ### Settings
 
-Inference presets, a hardware panel (the chip and memory every verdict is based on, with a manual re-profile), and a dark (graphite/violet) or light (cream/gold) theme that can follow the system.
+Inference presets, a hardware panel (the chip and memory every verdict is based on, with a manual re-profile), and a dark (graphite/violet) or light (cream/gold) theme that follows the system until you pick one. The Mac shortcuts are listed there: ⌘1 to ⌘6 open the pages, ⌘F searches, ⌘N starts a chat, and ⌘+ and ⌘− change the text size.
 
 ## The CLI
 

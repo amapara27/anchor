@@ -2,9 +2,11 @@ import type { HardwareProfile, RuleCheck } from "../types";
 import { startRuleCheck, stopRuleCheck, useRuleCheck } from "../lib/useToolCheck";
 import { OUTDATED, useSavedChecks } from "../lib/useSavedChecks";
 import { hardwareHint, type HintModel } from "../lib/hint";
+import { CheckRow, Figure, noResult } from "./CheckRow";
 import { ChevronRightIcon } from "./icons";
 
 const CONTEXT = 16384;
+const about = (length: number) => `${length / 1000}K`;
 
 /** Whether the model still follows rules from the start of a long chat. */
 export function RuleCheckSection({ model, hardware, ollamaVersion }: {
@@ -15,24 +17,23 @@ export function RuleCheckSection({ model, hardware, ollamaVersion }: {
   const outdated = useSavedChecks()[model.id]?.rule_check_outdated;
   if (model.contextTokens < CONTEXT) return null;
   const fits = ["ok", "tight"].includes(hardwareHint(model, hardware, CONTEXT).tier);
-  return <section aria-label="Early rules" className="flex flex-col gap-3 border-t border-hair pt-4">
-    <div className="flex items-baseline justify-between gap-3 text-[13px]">
-      <h3 className="text-fg-muted">Early rules</h3>
-      {mine
-        ? <span className="flex items-baseline gap-2 text-[12px]"><span className="text-fg-muted">{progress ? `Question ${progress.done + 1} of ${progress.total}` : "Starting…"}</span><button onClick={stopRuleCheck} className="text-accent-text">Stop</button></span>
-        : <button disabled={running != null || !fits} title={running ? "Another model is being checked" : undefined} onClick={() => void startRuleCheck(model.id)} className="text-[12px] text-accent-text disabled:text-fg-subtle">{saved ? "Check again" : "Check early rules"}</button>}
-    </div>
-    {failed?.model === model.id && <p role="alert" className="text-[12px] text-danger">{failed.message}</p>}
+  const version = saved?.ollama_version;
+  // The longest chat is the hardest and the one people ask about; a total would hide it.
+  const longest = saved ? Math.max(...saved.answers.map(a => a.length)) : 0;
+  const last = saved?.answers.filter(a => a.length === longest) ?? [];
+  return <CheckRow name="Early rules" done={!!saved} busy={running != null} disabled={!fits} onStart={() => void startRuleCheck(model.id)} onStop={stopRuleCheck}
+    progress={mine ? progress ? `Question ${progress.done + 1} of ${progress.total}` : "Starting…" : null}
+    value={saved ? <Figure>{last.filter(a => a.right).length} of {last.length} at {about(longest)}</Figure> : fits ? noResult(saved, outdated) : "Doesn't fit"}
+    note={version && ollamaVersion && version !== ollamaVersion && "stale"} error={failed?.model === model.id && failed.message}>
     {!fits && <p className="text-xs leading-relaxed text-fg-muted">Needs a 16K context, which doesn't fit in GPU memory.</p>}
     {saved ? <Result check={saved} current={ollamaVersion} /> :
-      saved === null && !mine && (outdated ? <p className="text-xs leading-relaxed text-warn">{OUTDATED}</p> : fits && <p className="text-xs leading-relaxed text-fg-muted">Long chats push early instructions far back. This gives 10 rules at the start, then asks about each after about 1K, 6K and 13K tokens of other talk. It takes a few minutes.</p>)}
-  </section>;
+      (outdated ? <p className="text-xs leading-relaxed text-warn">{OUTDATED}</p> : fits && <p className="text-xs leading-relaxed text-fg-muted">Long chats push early instructions far back. This gives 10 rules at the start, then asks about each after about 1K, 6K and 13K tokens of other talk. It takes a few minutes.</p>)}
+  </CheckRow>;
 }
 
 function Result({ check, current }: { check: RuleCheck; current: string | null }) {
   const version = check.ollama_version;
   const lengths = [...new Set(check.answers.map(a => a.length))].sort((a, b) => a - b);
-  const about = (length: number) => `${length / 1000}K`;
   const misses = check.answers.filter(a => !a.right);
   return <div className="flex flex-col gap-3">
     <table className="w-full text-[12px]">

@@ -65,7 +65,7 @@ Each pass reports its scope (`passed-full`, `passed-cli-full`, `passed-fixtures`
 | Benchmarks | `crates/anchor-hub/src/bench/` (`mod.rs`, `prompts.rs`, `evidence.rs`), `mlx.rs`, `workers/mlx/` ([benchmark methodology](benchmark-methodology.md)) |
 | Models and library | `anchor-hub` `library.rs`, `gguf.rs`, `ollama.rs`; frontend `ModelsHub`, `BrowsePage`, `useModels` |
 | Chat and compare | `anchor-hub` `chat.rs`, `Registry::compare_cancellable`; CLI `chat.rs` |
-| Tool-call check, long prompts, larger-context copy | `anchor-hub` `tool_check.rs` + `assets/bfcl/`, `prompt_wait.rs`, `ollama::create_context_copy`; frontend `ToolCheckSection`, `PromptWaitSection`, `ContextCopySection` ([how they work](model-tools.md)) |
+| Tool-call check, long prompts, larger-context copy | `anchor-hub` `tool_check.rs` + `assets/bfcl/`, `prompt_wait.rs`, `ollama::create_context_copy`; frontend `CheckRow`, `ToolCheckSection`, `PromptWaitSection`, `ContextCopySection` ([how they work](model-tools.md)) |
 | Persistence | `anchor-hub` `db.rs` (append-only `V*` migrations) |
 | Storage | `anchor-hub` `storage.rs`, `StoragePage` |
 | CLI | `crates/anchor-cli/src/` |

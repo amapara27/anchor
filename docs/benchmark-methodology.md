@@ -7,7 +7,7 @@ Anchor runs the same set of text tasks on local models and records how each runt
 ## The short version
 
 - **Decode rate** is generated tokens per second *after* the first token. It needs an answer of at least 64 tokens.
-- **TTFT** (time to first output) is how long you wait from sending a request until text first appears.
+- **TTFT** (time to first output, shown in the app as **First token**) is how long you wait from sending a request until text first appears.
 - **Ollama and MLX results stay separate.** Their timers and memory figures measure different things, so Anchor never declares a cross-runtime winner.
 - **Every session keeps its raw evidence locally**, so any result can be exported and recalculated offline.
 - **Speed, not quality.** A fast wrong answer is still a valid speed observation.
@@ -36,7 +36,7 @@ Nine workloads run on **Ollama** (streaming HTTP) or the optional **MLX-LM worke
 - **Classification measures TTFT only.** Its 32-token cap is too short for a decode rate.
 - **Context** is the next power of two at or above `input + output cap + 64`. MLX fails rather than truncates when the prompt doesn't fit; Ollama invalidates an attempt whose loaded context is missing or too small.
 
-Prompts and order are versioned in [`prompts.rs`](../crates/anchor-hub/src/bench/prompts.rs). **Balanced** is the headline workload: **Measure** in the inspector runs it alone, and **Run suite** runs all nine.
+Prompts and order are versioned in [`prompts.rs`](../crates/anchor-hub/src/bench/prompts.rs). **Balanced** is the headline workload: **Check** beside **Decode speed** in the inspector runs it alone, and **Run suite** runs all nine.
 
 ## How a run works
 

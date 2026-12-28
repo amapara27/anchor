@@ -35,7 +35,7 @@ The inspector says, under the fit verdict, how large a context the model can use
 
 ## Speed and load time
 
-The inspector and the last result on **Benchmark** show how long the model took to load. After an Ollama update, the inspector also compares the new speed with the old one.
+The **Decode speed** line in the inspector, once opened, and the last result on **Benchmark** show how long the model took to load. After an Ollama update, the inspector also compares the new speed with the old one.
 
 **How it works.** The load time is what the runtime reported for the warmup of that run. A speed difference under 15% reads "About the same as on Ollama X", because the same model normally varies by about 6% between runs and sometimes by much more.
 
@@ -57,16 +57,26 @@ If a download fails, Anchor says why where you started it, with **Try again** an
 
 **What to keep in mind.**
 - The order comes mostly from results the publishers report about their own models. Anchor hasn't rerun those tests.
-- "Faster" compares how the models are built. Anchor hasn't measured them on your Mac. **Measure** does that after the download.
+- "Faster" compares how the models are built. Anchor hasn't measured them on your Mac. **Check** beside **Decode speed** does that after the download.
 - The date under the picks says when they were last checked. Newer models may be out since then.
-- **All suggested models** below the picks has the rest of the catalog. Embedding models are left out there and in the model pickers, because they can't chat. An embedding model from outside the catalog isn't recognized, so it still shows in the pickers.
+- **All suggested models** below the picks has the rest of the catalog. Embedding models are left out there and in the model pickers, because they can't chat. An embedding model from outside the catalog isn't recognized, so it still shows in the pickers. A recognized one has no speed and no checks, because it doesn't write text.
+
+## Model page
+
+Select a model in **Explore** to open its page. From 1200 points of width it sits beside the list. In a narrower window it takes the list's place, and **Installed** or **Find** at the top leads back to where you were.
+
+It starts with the fit: whether the model fits at the chosen context, the largest context that fits on the GPU, and its share of memory. If the model is loaded, the context it really has is next.
+
+**Checks on this Mac** has one line for each of decode speed, tool calls, long prompts and early rules. The line shows the result, how far a running check is, **Not checked**, or **Out of date** when the model was updated since. Select the line for the full result and what it means. **Check** or **Again** runs it.
+
+Other quantizations, memory and model details, and commands for other apps are folded below.
 
 ## Model table
 
 The **Installed** table shows the saved results of two checks next to size, fit and speed:
 
 - **tools:** right answers out of all, such as `48/50`, from the [tool-call check](#tool-call-check).
-- **wait @ 16K:** seconds to the first word for new text at a 16K context, from [Long prompts](#long-prompts). Hold the pointer over it to see the other sizes and the next-turn times.
+- **wait @ 16K:** seconds to the first token for new text at a 16K context, from [Long prompts](#long-prompts). Hold the pointer over it to see the other sizes and the next-turn times.
 
 Press either heading to sort by it, and press it again to go back. Models without a value go last.
 
@@ -118,7 +128,7 @@ The sets, the answers and your choices stay on your Mac. Deleting a set leaves i
 
 ## Tool-call check
 
-Coding agents and assistants work by asking the model to call a tool, such as "read this file". A model can be fast and fluent and still get those calls wrong. **Check tool calls** asks 50 fixed questions and counts what came back:
+Coding agents and assistants work by asking the model to call a tool, such as "read this file". A model can be fast and fluent and still get those calls wrong. **Check** beside **Tool calls** asks 50 fixed questions and counts what came back:
 
 - **Right:** the correct tool with the correct values.
 - **Wrong type:** the correct values in the wrong form, such as `"5"` for `5`. Some apps accept this and strict ones reject it.
@@ -143,11 +153,11 @@ Measured on an M4 with 16 GB:
 
 ## Long prompts
 
-Before a model writes its first word, it has to read the whole prompt. A coding agent can send tens of thousands of tokens, so this wait can be much longer than the answer itself. **Measure wait** times it at a 4K, 16K and 32K context:
+Before a model writes its first word, it has to read the whole prompt. A coding agent can send tens of thousands of tokens, so this wait can be much longer than the answer itself. **Check** beside **Long prompts** times it at a 4K, 16K and 32K context:
 
-- **First time:** seconds to the first word when all of the text is new, as when an agent opens a project.
-- **Next turn:** seconds to the first word when the same chat continues, so the model can reuse what it already read.
-- **Speed:** tokens per second while it writes the next answer, at that depth of chat.
+- **First token:** seconds until it starts when all of the text is new, as when an agent opens a project.
+- **Next turn:** the same wait when the chat continues, so the model can reuse what it already read.
+- **Decode speed:** tokens per second while it writes the next answer, at that depth of chat.
 
 **How it works.** For each size, Anchor unloads the model, loads it again at that context, and then sends a prompt that fills about 80% of it. Loading isn't part of the time. The prompt opens with a random number so nothing can be reused from an earlier one. A second question in the same chat, answered in a few sentences, gives the next-turn time and the speed. The first token isn't counted in the speed, and an answer under 64 tokens gives none. The prompt length shown is the count Ollama reports, not an estimate.
 
@@ -155,7 +165,7 @@ A size gets no result if Ollama cut the prompt or reused text that should have b
 
 Measured on an M4 with 16 GB, Ollama 0.40.15:
 
-| Model | Context | Prompt tokens | First time | Next turn | Speed |
+| Model | Context | Prompt tokens | First token | Next turn | Decode speed |
 |---|---:|---:|---:|---:|---:|
 | Qwen 3.5 4B | 4K | 3,384 | 7.4 s | 0.2 s | 26.7 |
 | | 16K | 13,607 | 33.1 s | 0.3 s | 25.0 |
@@ -164,7 +174,7 @@ Measured on an M4 with 16 GB, Ollama 0.40.15:
 | | 16K | 13,243 | 42.4 s | 0.2 s | 26.4 |
 | | 32K | 26,389 | 104.3 s | 0.2 s | 16.2 |
 
-Speed is in tokens per second. In a long chat the Llama model wrote at less than half its 4K speed.
+Decode speed is in tokens per second. In a long chat the Llama model wrote at less than half its 4K speed.
 
 **What to keep in mind.**
 - Each size is measured once. Other apps using the GPU, or a hot Mac, make it slower.
@@ -173,9 +183,9 @@ Speed is in tokens per second. In a long chat the Llama model wrote at less than
 
 ## Early rules
 
-In a long chat, the instructions you gave at the start end up far back, and a model can lose track of them. **Check early rules** gives the model 10 rules at the start of a chat, such as "always write dates as YYYY-MM-DD", then asks about each one after about 1K, 6K and 13K tokens of other talk. You see how many of the 10 it still followed at each length, and every miss can be opened to see the rule, the question and what the model wrote.
+In a long chat, the instructions you gave at the start end up far back, and a model can lose track of them. **Check** beside **Early rules** gives the model 10 rules at the start of a chat, such as "always write dates as YYYY-MM-DD", then asks about each one after about 1K, 6K and 13K tokens of other talk. The line shows how many of the 10 it still followed at the longest length. Open it for all three, and every miss can be opened to see the rule, the question and what the model wrote.
 
-**How it works.** The rules go into two chats of five. The other talk is fixed filler about everyday subjects, with replies written in advance, so every model reads the same chat. A rule applies only when asked for, so the filler never breaks one. Answers are checked by exact text rules, at a 16K context with randomness off. No other model judges them. A model whose own limit is below 16K has no **Early rules** section, and the button is off when a 16K context doesn't fit in GPU memory.
+**How it works.** The rules go into two chats of five. The other talk is fixed filler about everyday subjects, with replies written in advance, so every model reads the same chat. A rule applies only when asked for, so the filler never breaks one. Answers are checked by exact text rules, at a 16K context with randomness off. No other model judges them. A model whose own limit is below 16K has no **Early rules** line, and the button is off when a 16K context doesn't fit in GPU memory.
 
 Measured on an M4 with 16 GB:
 
@@ -208,8 +218,8 @@ When a model that is new to Ollama's library fits this Mac, one line at the top 
 
 When a prompt is longer than the context a model was loaded with, Ollama cuts it and answers anyway. The app that sent it gets no error, so the model looks like it forgot or ignored something. Anchor shows this in three places:
 
-- **Before it happens:** the **loaded** button in the title bar and the model's page in **Explore** say how much context the model was loaded with. If the model supports more and twice as much would fit on the GPU, they add that longer prompts are cut.
-- **When it happens:** the same two places say, for example, "Ollama cut a prompt from 9,120 to 4,096 tokens at 14:32." Only the latest one is shown, until you dismiss it. **Use a larger context** opens the model's page, where you can make a [larger-context copy](#larger-context-copy).
+- **Before it happens:** the **loaded** button in the title bar and the model's page in **Explore** say how much context the model was loaded with. If the model supports more and a larger size would fit on the GPU, they add that longer prompts are cut.
+- **When it happens:** the same two places say, for example, "Ollama cut a prompt from 9,120 to 4,096 tokens at 14:32." Only the latest one is shown, until you dismiss it. **Use a larger context** opens the model's page, which offers a [larger-context copy](#larger-context-copy) at the largest size that fits on the GPU. It is left out when nothing larger fits.
 - **In Try:** a note under the reply when Ollama didn't read the whole chat.
 
 **How it works.** The loaded context is what Ollama reports for the running model. Cuts come from Ollama's log, where it writes one line for each. Anchor looks for new lines every 5 seconds while its window is visible, in `~/.ollama/logs/server.log` for the Ollama app and in `ollama.log` in Anchor's own data folder for a server Anchor started. It keeps only the time and the two token counts, and forgets them when you quit.
@@ -226,7 +236,7 @@ In Try, Anchor also counts the words it sent. Every word takes at least one toke
 
 ## Larger-context copy
 
-*Context* is how much text a model can take into account at once. Other apps often don't ask Ollama for a size, so they get its default, and a longer prompt is cut without an error. **Create** `model-32k` makes a copy of the model that always loads with the context picked at the top of Explore. Choose the copy's name in the other app.
+*Context* is how much text a model can take into account at once. Other apps often don't ask Ollama for a size, so they get its default, and a longer prompt is cut without an error. **Create** `model-32k` makes a copy of the model that always loads with the context picked at the top of Explore. It is under **Use from other apps**. When a loaded model has less context than would fit, or its prompt was cut, the same button is also right under the fit, at the largest size that fits on the GPU. Choose the copy's name in the other app.
 
 **How it works.** Anchor asks Ollama to create a model from the original with `num_ctx` set. The two share the same weight files: a copy of Llama 3.2 3B added 12 KB of disk. You can remove either one and the other keeps working. If the name is already taken, Anchor tells you which context it has and changes nothing. The same step is shown as a shell command if you prefer that.
 

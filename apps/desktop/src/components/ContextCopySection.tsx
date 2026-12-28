@@ -35,6 +35,9 @@ async function create(from: string, name: string, numCtx: number, reload: () => 
   }
 }
 
+/** What a copy of `id` at `context` is called: `llama3.2:1b-32k`. */
+export const copyName = (id: string, context: number) => `${id}${id.includes(":") ? "-" : ":"}${formatContext(context).toLowerCase()}`;
+
 /** One click for the variant that other apps need to get a larger context. */
 export function ContextCopySection({ from, name, numCtx, tier }: {
   from: string; name: string; numCtx: number;

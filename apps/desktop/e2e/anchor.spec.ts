@@ -256,6 +256,17 @@ async function selectModel(page: Page, label: string, name: string) {
   await page.getByRole('option').filter({hasText:name}).first().click();
 }
 
+// In a narrow window an open model takes the list's place, so the way to another model is back through the list.
+async function toList(page: Page) {
+  const back=page.getByRole('button',{name:/^Back to (Installed|Find)$/});
+  if(await back.isVisible()) await back.click();
+}
+// A check's table, misses and notes sit behind its row.
+async function expand(section: Locator) {
+  const row=section.locator('button[aria-expanded]').first();
+  if(await row.getAttribute('aria-expanded')==='false') await row.click();
+}
+
 test('models → inspect → context → try → navigation preserves conversation and draft',async ({page})=>{
   await boot(page);
   await expect(page.getByRole('navigation',{name:'Tools'}).getByRole('button',{name:'Explore',exact:true})).toHaveAttribute('aria-current','page');
@@ -504,7 +515,7 @@ for (const width of [800, 1440]) {
     await row.click();
     const inspector=page.getByRole('region',{name:'Model inspector'});
     await page.getByLabel('Fit context').selectOption('32768');
-    await inspector.getByText('Memory breakdown & model details',{exact:true}).click();
+    await inspector.getByText('Memory and model details',{exact:true}).click();
     const detail = (label:string) => inspector.locator('dt').filter({hasText:label}).locator('+ dd');
     await expect(detail('Weights')).toHaveText('14.9 GiB');
     await expect(detail('KV cache at')).toHaveText('1.0 GiB');
@@ -519,7 +530,7 @@ for (const width of [800, 1440]) {
     await page.getByText('fixture-library:8b',{exact:true}).click();
     const download=page.getByRole('region',{name:'Model inspector'});
     await expect(download.getByRole('button',{name:'Download · 4.6 GiB'})).toBeVisible();
-    await download.getByText('Memory breakdown & model details',{exact:true}).click();
+    await download.getByText('Memory and model details',{exact:true}).click();
     await expect(download.locator('dt').filter({hasText:'Weights'}).locator('+ dd')).toHaveText('4.6 GiB');
   });
 }
@@ -560,6 +571,7 @@ test('global fit context, per-quant table, quick measure, version flags and copy
   await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
   const inspector=page.getByRole('region',{name:'Model inspector'});
   await expect(inspector).toContainText('at 32K');
+  await inspector.getByText('Other quantizations (3)',{exact:true}).click();
   const quants=inspector.getByRole('region',{name:'Quantizations'});
   // Aliases of one build collapse to a row; other sizes (70b) and the text variant are not this model's quants.
   const quantRows=quants.getByRole('button',{name:/^Inspect /});
@@ -578,7 +590,8 @@ test('global fit context, per-quant table, quick measure, version flags and copy
 
   await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
   await expect(inspector.getByText('measured',{exact:false})).toHaveCount(0);
-  await inspector.getByRole('button',{name:'Measure',exact:true}).click();
+  const speed=inspector.getByRole('region',{name:'Decode speed'});
+  await speed.getByRole('button',{name:'Check decode speed',exact:true}).click();
   await expect(page.getByRole('status',{name:'Activity'})).toContainText('Measuring '+catalog[0].id);
   const row=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true});
   await expect(row).toContainText('32.0 tok/s');
@@ -591,13 +604,15 @@ test('global fit context, per-quant table, quick measure, version flags and copy
   // A run from an older Ollama is flagged, with the speed change across the last upgrade.
   await page.evaluate(()=>{const r=(window as any).__e2e.runs.at(-1);Object.assign(r,{ollama_version:'0.11',prev_decode_tps_median:40,prev_ollama_version:'0.10'});window.dispatchEvent(new Event('anchor:measurements'));});
   await expect(row).toContainText('stale');
+  await expect(speed).toContainText('stale');
+  await expand(speed);
   await expect(inspector).toContainText('Measured on Ollama 0.11 (now 0.12)');
   await expect(inspector).toContainText('-20% vs Ollama 0.10');
   await page.screenshot({path:test.info().outputPath('features-inspector.png'),fullPage:true});
 
-  await inspector.getByRole('button',{name:'Re-measure',exact:true}).click();
+  await inspector.getByRole('button',{name:'Check decode speed again',exact:true}).click();
   await inspector.getByRole('button',{name:'Stop',exact:true}).click();
-  await expect(inspector.getByRole('button',{name:'Re-measure',exact:true})).toBeVisible();
+  await expect(inspector.getByRole('button',{name:'Check decode speed again',exact:true})).toBeVisible();
   expect(await page.evaluate(()=>(window as any).__e2e.runs.length)).toBe(1);
 
   await inspector.getByText('Use from other apps',{exact:true}).click();
@@ -851,7 +866,7 @@ for(const c of fitCases){
     await boot(page,{fitCase:c});
     await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
     const inspector=page.getByRole('region',{name:'Model inspector'});
-    await inspector.getByText('Memory breakdown & model details',{exact:true}).click();
+    await inspector.getByText('Memory and model details',{exact:true}).click();
     for(const [ctx,bytes] of c.windows){
       await page.getByLabel('Fit context').selectOption(String(ctx));
       await expect.poll(()=>inspector.locator('dt').filter({hasText:'KV cache at'}).evaluate(el=>el.nextElementSibling?.textContent)).toBe((bytes/1024**3).toFixed(1)+' GiB');
@@ -942,6 +957,7 @@ test('observed memory smaller than the weights is hidden, a plausible one is sho
   await boot(page,{installed:[{size_bytes:4*1024**3}],measured:21,residentBytes:220*1024**2});
   await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
   const inspector=page.getByRole('region',{name:'Model inspector'});
+  await expand(inspector.getByRole('region',{name:'Decode speed'}));
   await expect(inspector).toContainText('21.0 tok/s measured');
   await expect(inspector).not.toContainText('observed');
   await page.evaluate(()=>{for(const r of (window as any).__e2e.runs)r.resident_bytes=4.3*1024**3;window.dispatchEvent(new Event('anchor:measurements'));});
@@ -1090,7 +1106,7 @@ const drawn=(root:Locator)=>root.evaluate(root=>{
 const collisions=(items:Awaited<ReturnType<typeof drawn>>)=>items.flatMap((a,i)=>items.slice(i+1)
   .filter(b=>Math.min(a.right,b.right)-Math.max(a.left,b.left)>1&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>1).map(b=>a.text+' × '+b.text));
 
-for(const width of [800,1100,1440]){
+for(const width of [800,1100,1280,1440]){
   test('model rows keep speed and chevron apart at '+width,async({page})=>{
     await page.setViewportSize({width,height:900});await boot(page,{measured:132.5});
     const row=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true});
@@ -1099,6 +1115,7 @@ for(const width of [800,1100,1440]){
       expect(collisions(items),state).toEqual([]);
       for(const text of ['132.5 tok/s','measured']) expect(items.find(i=>i.text===text),state+': '+text).toMatchObject({clipped:false,lines:1});
       await row.click();
+      if(state==='list only') await toList(page); // below 1200 px the open model hides the row
     }
   });
 
@@ -1144,9 +1161,10 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await page.setViewportSize({width,height:900});
     await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
     await boot(page,{noTools:catalog[1].id});
-    const inspect=(i:number)=>page.getByRole('button',{name:'Inspect '+catalog[i].name,exact:true}).click();
+    const inspect=async(i:number)=>{await toList(page);await page.getByRole('button',{name:'Inspect '+catalog[i].name,exact:true}).click();};
     await inspect(0);
     const section=page.getByRole('region',{name:'Model inspector'}).getByRole('region',{name:'Tool calls'});
+    await expand(section);
     await expect(section).toContainText('50 fixed questions');
     await section.getByRole('button',{name:'Check tool calls',exact:true}).click();
     await expect(section).toContainText(/Question \d+ of 50/);
@@ -1190,7 +1208,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(total).toContainText('3.0 GiB');
     await page.getByLabel('Fit context').selectOption('32768');
     const inspector=page.getByRole('region',{name:'Model inspector'});
-    const open=async(name:string)=>{await page.getByRole('button',{name:'Inspect '+name,exact:true}).click();await inspector.getByText('Use from other apps',{exact:true}).click();};
+    const open=async(name:string)=>{await toList(page);await page.getByRole('button',{name:'Inspect '+name,exact:true}).click();await inspector.getByText('Use from other apps',{exact:true}).click();};
     const group=inspector.getByRole('group',{name:'Larger context copy'});
     const copy=catalog[0].id+'-32k';
     await open(catalog[0].name);
@@ -1202,11 +1220,14 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(group.getByRole('button',{name:'Copy',exact:true})).toBeVisible();
     await expect(inspector).toContainText('ollama create '+copy);
     expect(await page.evaluate(()=>(window as any).__e2e.calls.find((c:any)=>c.cmd==='create_context_copy').args)).toEqual({from:catalog[0].id,name:copy,numCtx:32768});
-    await expect(page.getByRole('button',{name:'Inspect '+copy,exact:true})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Inspect '+copy,exact:true,includeHidden:true})).toHaveCount(1);
     await expect(total).toContainText('3.0 GiB');
     expect(await group.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await group.screenshot({path:test.info().outputPath('context-copy-'+width+'-'+theme+'.png')});
     await page.screenshot({path:test.info().outputPath('context-copy-page-'+width+'-'+theme+'.png')});
+
+    await toList(page);
+    await expect(page.getByRole('button',{name:'Inspect '+copy,exact:true})).toBeVisible();
 
     // Asking again for a taken name changes nothing, and is only ready when the context matches.
     await open(catalog[1].name);await open(catalog[0].name);
@@ -1229,20 +1250,21 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await page.setViewportSize({width,height:900});
     await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
     await boot(page,{installed:[{size_bytes:10*1024**3,arch:llamaArch},{context_tokens:16384,arch:llamaArch}]});
-    const inspect=(i:number)=>page.getByRole('button',{name:'Inspect '+catalog[i].name,exact:true}).click();
+    const inspect=async(i:number)=>{await toList(page);await page.getByRole('button',{name:'Inspect '+catalog[i].name,exact:true}).click();};
     const asked=()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='measure_prompt_wait').map((c:any)=>c.args.sizes));
     await inspect(0);
     const section=page.getByRole('region',{name:'Model inspector'}).getByRole('region',{name:'Long prompts'});
+    await expand(section);
     await expect(section).toContainText('at 4K, 16K.');
     await expect(section).toContainText('Left out, not enough GPU memory: 32K.');
-    await section.getByRole('button',{name:'Measure wait',exact:true}).click();
+    await section.getByRole('button',{name:'Check long prompts',exact:true}).click();
     await expect(section).toContainText('Measuring 4K');
     await expect(section).toContainText('Measuring 16K');
     await section.getByRole('button',{name:'Stop',exact:true}).click();
-    await expect(section.getByRole('button',{name:'Measure wait',exact:true})).toBeEnabled();
+    await expect(section.getByRole('button',{name:'Check long prompts',exact:true})).toBeEnabled();
     await expect(section.getByRole('table')).toHaveCount(0);
 
-    await section.getByRole('button',{name:'Measure wait',exact:true}).click();
+    await section.getByRole('button',{name:'Check long prompts',exact:true}).click();
     await nav(page,'Settings').click();
     const activity=page.getByRole('status',{name:'Activity'});
     await expect(activity).toContainText('Measuring long prompts on '+catalog[0].id);
@@ -1253,7 +1275,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(section.getByRole('row',{name:'4K 3,277 4.5 s 0.4 s'})).toBeVisible();
     await expect(section.getByRole('row',{name:'16K 13,107 18.0 s 0.4 s'})).toBeVisible();
     await expect(section).toContainText('For this Mac, this build and Ollama 0.12.');
-    await expect(section).not.toContainText('measure again');
+    await expect(section).not.toContainText('check again');
     await expect(section).not.toContainText('reused little');
     expect(await section.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await section.screenshot({path:test.info().outputPath('prompt-wait-'+width+'-'+theme+'.png')});
@@ -1261,23 +1283,24 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
 
     // Sizes over the model's own limit aren't offered, and one failed size keeps the other.
     await inspect(1);
+    await expand(section);
     await expect(section).toContainText('at 4K, 16K.');
     await expect(section).not.toContainText('32K');
-    await section.getByRole('button',{name:'Measure wait',exact:true}).click();
+    await section.getByRole('button',{name:'Check long prompts',exact:true}).click();
     await expect(section.getByRole('row',{name:'4K 3,277 4.5 s 4.5 s'})).toBeVisible();
     await expect(section.getByRole('row')).toHaveCount(2);
     await expect(section.getByRole('alert')).toContainText('16K: Ollama reused 500 tokens');
     await expect(section).toContainText('At 4K the next turn reused little of the earlier text');
-    await expect(section).toContainText('Ollama is now 0.12, so measure again.');
+    await expect(section).toContainText('Ollama is now 0.12, so check again.');
     expect(await section.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await section.screenshot({path:test.info().outputPath('prompt-wait-failed-'+width+'-'+theme+'.png')});
 
     // Each model shows its own saved result, and one that was updated reads as not measured.
-    await inspect(0);
+    await inspect(0);await expand(section);
     await expect(section.getByRole('row',{name:'16K 13,107 18.0 s 0.4 s'})).toBeVisible();
     await page.evaluate(()=>{(window as any).__e2e.promptWaits={};});
-    await inspect(1);
-    await expect(section.getByRole('button',{name:'Measure wait',exact:true})).toBeEnabled();
+    await inspect(1);await expand(section);
+    await expect(section.getByRole('button',{name:'Check long prompts',exact:true})).toBeEnabled();
     await expect(section.getByRole('table')).toHaveCount(0);
   });
 }
@@ -1333,14 +1356,16 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await page.setViewportSize({width,height:900});
     const inspector=page.getByRole('region',{name:'Model inspector'});
     const tool=inspector.getByRole('region',{name:'Tool calls'}),long=inspector.getByRole('region',{name:'Long prompts'});
-    await row(first).click();
+    await row(first).click();await expand(tool);await expand(long);
     await expect(tool).toContainText('Ollama is now 0.12, so check again.');
-    await expect(long).toContainText('Ollama is now 0.12, so measure again.');
-    await row(second).click();
+    await expect(long).toContainText('Ollama is now 0.12, so check again.');
+    await toList(page);await row(second).click();
+    for(const check of [tool,long]) await expect(check).toContainText('Out of date');
+    await expand(tool);await expand(long);
     await expect(tool).toContainText(updated);
     await expect(long).toContainText(updated);
     await expect(tool.getByRole('button',{name:'Check tool calls',exact:true})).toBeEnabled();
-    await expect(long.getByRole('button',{name:'Measure wait',exact:true})).toBeEnabled();
+    await expect(long.getByRole('button',{name:'Check long prompts',exact:true})).toBeEnabled();
     expect(await page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='check_tools'||c.cmd==='measure_prompt_wait').length),'nothing reruns by itself').toBe(0);
   });
 }
@@ -1353,6 +1378,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
     const section=page.getByRole('region',{name:'Model inspector'}).getByRole('region',{name:'Early rules'});
     const start=section.getByRole('button',{name:'Check early rules',exact:true});
+    await expand(section);
     await expect(section).toContainText('This gives 10 rules at the start');
     await start.click();
     await expect(section).toContainText(/Question \d+ of 30/);
@@ -1384,7 +1410,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     // 10 GiB of weights leaves room under the GPU limit up to 16K; the second model has a 16K limit.
     await boot(page,{measurements:true,installed:[{size_bytes:10*1024**3,arch:llamaArch},{size_bytes:1024**3,context_tokens:16384,arch:llamaArch}]});
     const inspector=page.getByRole('region',{name:'Model inspector'});
-    const inspect=(i:number)=>page.getByRole('button',{name:'Inspect '+catalog[i].name,exact:true}).click();
+    const inspect=async(i:number)=>{await toList(page);await page.getByRole('button',{name:'Inspect '+catalog[i].name,exact:true}).click();};
     const fit=inspector.getByRole('region',{name:'Memory fit'});
     await inspect(1);
     await expect(fit).toContainText('Runs fully on the GPU up to its 16K limit.');
@@ -1393,7 +1419,8 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(page.getByLabel('Installed model list').getByTitle('Runs fully on the GPU up to 16K.')).toHaveCount(1);
 
     await expect(inspector.getByText('Load time',{exact:true})).toHaveCount(0);
-    await inspector.getByRole('button',{name:'Measure',exact:true}).click();
+    await expand(inspector.getByRole('region',{name:'Decode speed'}));
+    await inspector.getByRole('button',{name:'Check decode speed',exact:true}).click();
     await expect(inspector.getByText('Load time',{exact:true})).toBeVisible();
     await expect(inspector).toContainText('2.0 s');
 
@@ -1409,8 +1436,9 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(inspector.getByText('Load time',{exact:true})).toHaveCount(0);
 
     const long=inspector.getByRole('region',{name:'Long prompts'});
-    await long.getByRole('button',{name:'Measure wait',exact:true}).click();
-    await expect(long.getByRole('columnheader',{name:'Speed'})).toBeVisible();
+    await long.getByRole('button',{name:'Check long prompts',exact:true}).click();
+    await expand(long);
+    await expect(long.getByRole('columnheader',{name:'Decode speed'})).toBeVisible();
     await expect(long.getByRole('row',{name:'16K 13,107 18.0 s 0.4 s 24.0'})).toBeVisible();
     expect(await long.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await inspector.screenshot({path:test.info().outputPath('fits-up-to-'+width+'-'+theme+'.png')});
@@ -1521,6 +1549,8 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(notice).toContainText('Ollama cut a prompt from');
     await cut(0);
     await expect(notice).toContainText('Ollama cut a prompt for '+first.id+' from 9,120 to 4,096 tokens');
+    await expect(popover.getByRole('button',{name:'Use a larger context'}),'one link, not one per line').toHaveCount(1);
+    await expect(popover.getByText(warning)).toHaveCount(1);
     expect(await popover.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.screenshot(shot('prompt-cut-popover'));
@@ -1531,6 +1561,9 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     const section=inspector.getByRole('region',{name:'Loaded context'});
     await expect(section).toContainText(warning);
     await expect(section).toContainText('Ollama cut a prompt from 9,120 to 4,096 tokens');
+    // This model already asks for 32K, so another copy would be loaded with 4K too.
+    await expect(section).toContainText('This model is set to 32K, so the app asked for less.');
+    await expect(section.getByRole('button',{name:/^Create /})).toHaveCount(0);
     expect(await inspector.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
     await section.screenshot(shot('prompt-cut-inspector'));
     await section.getByRole('button',{name:'Dismiss'}).click();
@@ -1732,6 +1765,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(inspector).not.toContainText('KV cache size is estimated');
     await inspector.getByRole('button',{name:/^Download · /}).click();
     await expect(inspector.getByRole('button',{name:'Try model',exact:true})).toBeVisible();
+    await toList(page);
     await expect(row(q4)).toContainText('Installed');
 
     // Installed, it is a model like any other, and its quant comes from the tag.
@@ -2508,7 +2542,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     expect(await visible.innerText()).not.toMatch(old);
     await page.screenshot({path:test.info().outputPath('benchmark-names-'+width+'-'+theme+'.png')});
     await nav(page,'Try').click();
-    await selectModel(page,'Chat model',catalog[0].name);
+    await selectModel(page,'Chat model',catalog[1].name); // the first one is too large to load without a question
     await page.getByLabel('Message',{exact:true}).fill('Hello');await page.keyboard.press('Enter');
     await expect(visible.getByText(/^First token /)).toBeVisible();
     expect(await visible.innerText()).not.toMatch(old);
@@ -2599,3 +2633,168 @@ test('text zoom is on with one permission, and 200% still tells two sizes of a m
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:test.info().outputPath('zoom-200-explore.png')});
 });
+
+for (const [width,theme] of [[1000,'light'],[800,'dark']] as const) {
+  test('in a narrow window a model takes the place of the list, and going back restores focus and scroll at '+width,async({page})=>{
+    await page.setViewportSize({width,height:700});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,{installed:[{},{},...Array.from({length:24},(_,i)=>({id:'extra-'+i+':1b',name:'extra-'+i+':1b'}))]});
+    const list=page.getByLabel('Installed model list'),inspector=page.getByRole('region',{name:'Model inspector'});
+    const top=()=>page.locator('main:visible > div').evaluate(el=>el.scrollTop);
+    const row=page.getByRole('button',{name:'Inspect extra-20:1b',exact:true}),back=page.getByRole('button',{name:'Back to Installed',exact:true});
+    for(const leave of ['link','x','Escape']){
+      await row.scrollIntoViewIfNeeded();
+      const before=await top();expect(before).toBeGreaterThan(100);
+      await row.click();
+      await expect(inspector).toBeFocused();
+      await expect(list).toBeHidden();await expect(page.getByRole('tab')).toHaveCount(0);
+      expect(await top()).toBe(0);
+      for(const shown of [back,page.getByLabel('Fit context'),inspector.getByRole('button',{name:'Try model'})]) await expect(shown).toBeInViewport();
+      await expect(back).toHaveText('Installed');
+      expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+      if(leave==='link'){await page.screenshot({path:test.info().outputPath('inspector-alone-'+width+'-'+theme+'.png')});await back.click();}
+      else if(leave==='x') await page.getByRole('button',{name:'Close model details'}).click();
+      else await page.keyboard.press('Escape');
+      await expect(list).toBeVisible();
+      await expect(row).toBeFocused();
+      expect(Math.abs(await top()-before),leave).toBeLessThanOrEqual(1);
+    }
+
+    // Find has its own name, and a card without a button of its own in the inspector gets focus back too.
+    await page.getByRole('tab',{name:'Find',exact:true}).click();
+    const card=page.getByRole('button',{name:'Inspect '+catalog[2].name,exact:true});
+    await card.focus();await page.keyboard.press('Enter');
+    await page.getByRole('button',{name:'Back to Find',exact:true}).click();
+    await expect(card).toBeFocused();
+
+    // Through the library's dialog, focus returns to the card the dialog was opened from.
+    await page.getByRole('button',{name:'Ollama library',exact:true}).click();
+    const entry=page.getByRole('button').filter({hasText:'fixture-library'});
+    await entry.click();await page.getByText('fixture-library:8b',{exact:true}).click();
+    await page.getByRole('button',{name:'Back to Find',exact:true}).click();
+    await expect(entry).toBeFocused();
+
+    // A model that is removed leaves no row to return to, so its tab gets the focus.
+    await page.getByRole('tab',{name:'Installed',exact:true}).click();
+    await row.click();await page.getByRole('button',{name:'Remove model',exact:true}).click();
+    await page.getByRole('alertdialog').getByRole('button',{name:'Remove',exact:true}).click();
+    await expect(row).toHaveCount(0);await expect(list).toBeVisible();
+    await expect(page.getByRole('tab',{name:'Installed',exact:true})).toBeFocused();
+  });
+}
+
+test('a model opened from the title bar stays closed when the models are read again',async({page})=>{
+  await page.setViewportSize({width:800,height:700});
+  await boot(page);
+  await page.getByRole('button',{name:'Search or run a command'}).click();
+  await page.getByRole('textbox',{name:'Command palette search'}).fill(catalog[0].name);await page.keyboard.press('Enter');
+  const inspector=page.getByRole('region',{name:'Model inspector'});
+  await expect(inspector).toBeVisible();
+  await toList(page);
+  const reads=()=>page.evaluate(()=>(window as any).__e2e.calls.filter((c:any)=>c.cmd==='list_models').length);
+  const before=await reads();
+  await page.getByRole('button',{name:'Refresh installed models'}).click();
+  await expect.poll(reads).toBeGreaterThan(before);
+  await expect(page.getByLabel('Installed model list')).toBeVisible();
+  await expect(inspector).toHaveCount(0);
+});
+
+for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
+  test('the inspector leads with the verdict and says what each check found on one line at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,{variants:true,installed:[{arch:llamaArch,size_bytes:4*1024**3},{arch:llamaArch}]});
+    await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
+    const inspector=page.getByRole('region',{name:'Model inspector'}),checks=inspector.getByRole('region',{name:'Checks on this Mac'});
+    const check=(name:string)=>checks.getByRole('region',{name}),shot=(name:string)=>page.screenshot({path:test.info().outputPath(name+'-'+width+'-'+theme+'.png')});
+    const summaries=['Other quantizations (3)','Memory and model details','Use from other apps'];
+    // Verdict, checks and the closed folds fit in one screen, in the order people decide.
+    const order=[inspector.getByRole('button',{name:'Try model'}),inspector.getByRole('region',{name:'Memory fit'}),checks,...summaries.map(text=>inspector.getByText(text,{exact:true}))];
+    const tops:number[]=[];
+    for(const part of order){await expect(part).toBeInViewport({ratio:1});tops.push((await part.boundingBox())!.y);}
+    expect(tops).toEqual([...tops].sort((a,b)=>a-b));
+    await expect(inspector.getByRole('region',{name:'Memory fit'})).toContainText(/GiB estimated RAM of 16 GiB/);
+    await expect(check('Decode speed')).toContainText('est.');
+    for(const name of ['Tool calls','Long prompts','Early rules']) await expect(check(name)).toContainText('Not checked');
+    await expect(checks.getByRole('table')).toHaveCount(0);
+    await shot('inspector-unchecked');
+
+    // Running, stopped and finished all show in the closed row.
+    for(const [name,running,result] of [['Tool calls',/Question \d+ of 50/,'47 of 50'],['Long prompts','Measuring 16K','18.0 s at 16K'],['Early rules',/Question \d+ of 30/,'9 of 10 at 13K']] as const){
+      const row=check(name),start=row.getByRole('button',{name:'Check '+name.toLowerCase(),exact:true});
+      await expect(start).toHaveText('Check');
+      await start.click();await expect(row).toContainText(running);
+      await row.getByRole('button',{name:'Stop',exact:true}).click();
+      await expect(row).toContainText('Not checked');
+      await start.click();await expect(row).toContainText(result);
+      await expect(row.getByRole('button',{name:'Check '+name.toLowerCase()+' again',exact:true})).toHaveText('Again');
+      await expect(row.getByRole('table')).toHaveCount(0);
+    }
+    await expect(check('Early rules'),'measured on Ollama 0.11').toContainText('stale');
+    await check('Decode speed').getByRole('button',{name:'Check decode speed',exact:true}).click();
+    await expect(check('Decode speed')).toContainText('Measuring…');
+    await expect(check('Decode speed')).toContainText('32.0 tok/s');
+    await expect(check('Decode speed')).not.toContainText('est.');
+    for(const name of ['Decode speed','Tool calls','Long prompts','Early rules']){
+      const items=await drawn(check(name));
+      expect(collisions(items),name).toEqual([]);
+      expect(items.filter(i=>i.clipped||i.lines>1),name+' is whole and on one line').toEqual([]);
+    }
+    expect(await inspector.innerText()).not.toMatch(/score|total/i);
+    await shot('inspector-checked');
+
+    // Each row opens by keyboard to what the section used to show.
+    const row=check('Tool calls').getByRole('button',{name:/^Tool calls/});
+    await row.focus();await page.keyboard.press('Enter');
+    await expect(row).toHaveAttribute('aria-expanded','true');
+    await expect(check('Tool calls').getByRole('table')).toBeVisible();
+    await check('Tool calls').screenshot({path:test.info().outputPath('check-open-'+width+'-'+theme+'.png')});
+
+    // What left the top of the panel is one fold away.
+    await inspector.getByText('Memory and model details',{exact:true}).click();
+    for(const label of ['Parameters','Quantization','On disk','Publisher','Estimated headroom']) await expect(inspector.locator('dt').filter({hasText:label})).toBeVisible();
+    await inspector.getByText('Other quantizations (3)',{exact:true}).click();
+    await expect(inspector.getByRole('region',{name:'Quantizations'}).getByRole('button',{name:/^Inspect /}).first()).toBeVisible();
+    await shot('inspector-folds');
+  });
+
+  test('a cut prompt leads to a copy with the largest context that fits at '+width,async({page})=>{
+    await page.setViewportSize({width,height:900});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    // 10 GiB of weights leaves room on the GPU for 16K and no more.
+    await boot(page,{installed:[{size_bytes:10*1024**3,arch:llamaArch}]});
+    const id=catalog[0].id,poll=()=>page.evaluate(()=>{document.dispatchEvent(new Event('visibilitychange'));});
+    const state=async(context:number|null)=>{await page.evaluate(([id,context])=>{
+      const s=(window as any).__e2e;
+      s.running=context?[{name:id,digest:null,size:2*1024**3,size_vram:null,context_length:context}]:[];
+    },[id,context] as const);await poll();};
+    const pill=page.getByRole('button',{name:/^\d loaded/}),popover=page.getByRole('dialog',{name:'Models in memory'}),links=popover.getByRole('button',{name:'Use a larger context'});
+    await state(4096);await expect(pill).toContainText('1 loaded');
+    await page.evaluate(()=>{(window as any).__e2e.cuts=[{at:new Date().toISOString(),prompt_tokens:9120,kept_tokens:4096}];});await poll();
+    await expect(pill).toContainText('prompt cut');
+    await pill.click();
+    await expect(links).toHaveCount(1);
+    await links.click();
+    const loaded=page.getByRole('region',{name:'Loaded context'}),create=loaded.getByRole('button',{name:'Create '+id+'-16k',exact:true});
+    await expect(loaded).toContainText('Loaded with 4K of context. Longer prompts are cut without an error.');
+    await expect(loaded).not.toContainText('at the top');
+    await expect(create).toBeInViewport();
+    await page.screenshot({path:test.info().outputPath('cut-prompt-offer-'+width+'-'+theme+'.png')});
+
+    // The offer doesn't need the model to stay loaded, and the page's own context doesn't change it.
+    await state(null);await expect(pill).toContainText('0 loaded');
+    await page.getByLabel('Fit context').selectOption('8192');
+    await create.click();
+    await expect(loaded.getByRole('status').filter({hasText:'Created.'})).toBeVisible();
+    await expect(loaded).toContainText('Then use that name in your other app.');
+    expect(await page.evaluate(()=>(window as any).__e2e.calls.find((c:any)=>c.cmd==='create_context_copy').args)).toEqual({from:id,name:id+'-16k',numCtx:16384});
+    await loaded.screenshot({path:test.info().outputPath('cut-prompt-copy-'+width+'-'+theme+'.png')});
+
+    // Loaded with the most that fits, there is nothing larger to lead to.
+    await state(16384);await pill.click();
+    await expect(popover).toContainText('Loaded with 16K of context.');
+    await expect(links).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(loaded.getByRole('button',{name:/^Create /})).toHaveCount(0);
+  });
+}
