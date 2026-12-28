@@ -39,10 +39,10 @@ export function PromptWaitSection({ model, hardware, ollamaVersion }: {
 function Result({ result, current }: { result: PromptWait; current: string | null }) {
   const version = result.ollama_version;
   const reread = result.sizes.filter(s => s.next_reused_tokens != null && s.next_reused_tokens < s.prompt_tokens / 2);
-  const head = "whitespace-nowrap pb-1 pl-2 text-right font-normal", cell = "data whitespace-nowrap py-0.5 pl-2 text-right";
+  const head = "pb-1 pl-2 text-right align-bottom font-normal", cell = "data whitespace-nowrap py-0.5 pl-2 text-right";
   return <div className="flex flex-col gap-3">
     <table className="w-full text-[12px]">
-      <thead><tr className="text-fg-muted"><th scope="col" className="pb-1 text-left font-normal">Context</th><th scope="col" className={head}>Prompt tokens</th><th scope="col" className={head}>First time</th><th scope="col" className={head}>Next turn</th><th scope="col" className={head}>Speed</th></tr></thead>
+      <thead><tr className="text-fg-muted"><th scope="col" className="pb-1 text-left align-bottom font-normal">Context</th><th scope="col" className={head}>Prompt tokens</th><th scope="col" className={head}>First time</th><th scope="col" className={head}>Next turn</th><th scope="col" className={head}>Speed</th></tr></thead>
       <tbody>{result.sizes.map(s => <tr key={s.num_ctx}><th scope="row" className="data py-0.5 text-left font-normal">{formatContext(s.num_ctx)}</th><td className={cell}>{s.prompt_tokens.toLocaleString("en-US")}</td><td className={cell}>{seconds(s.first_ms)}</td><td className={cell}>{seconds(s.next_ms)}</td><td className={cell}>{s.decode_tps?.toFixed(1) ?? "—"}</td></tr>)}</tbody>
     </table>
     {result.failed.map(message => <p key={message} role="alert" className="text-[12px] text-danger">{message}</p>)}
