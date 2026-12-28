@@ -5,8 +5,8 @@
       {
         "label": "main",
         "title": "Anchor E2E",
-        "width": 1000,
-        "height": 700,
+        "width": 1280,
+        "height": 800,
         "minWidth": 800,
         "minHeight": 600,
         "titleBarStyle": "Overlay",

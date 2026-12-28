@@ -29,6 +29,9 @@ import { Meta, PageHeader, PrimaryButton } from "./PageHeader";
 
 type Sort = "decode" | "tools" | "wait";
 
+/** Where styles.css puts the inspector beside the list. */
+const BESIDE = "(min-width: 1200px)";
+
 const waitTitle = (wait: PromptWait) => wait.sizes
   .map(s => `${formatContext(s.num_ctx)}: ${seconds(s.first_ms)} first time, ${seconds(s.next_ms)} next turn`).join("\n");
 
@@ -58,7 +61,8 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
   useEffect(() => {
     if (selected && tab !== "compare") {
       inspectorRef.current?.focus({preventScroll: true});
-      inspectorRef.current?.scrollIntoView({block: "start"});
+      // Beside the list it is already in view, so the page stays where it was.
+      if (!matchMedia(BESIDE).matches) inspectorRef.current?.scrollIntoView({block: "start"});
     }
   }, [selected?.id, tab]);
   const closeInspector = () => {
@@ -189,7 +193,7 @@ export function ModelsHub({shown, openModel, initialTab = "installed", visit, on
       </div>}
       {compared && <div hidden={tab !== "compare"}><ModelComparison shown={shown && tab === "compare"} onBusy={onCompareBusy} /></div>}
       </div>
-      {active && tab !== "compare" && <section ref={inspectorRef} tabIndex={-1} aria-label="Model inspector" className="model-inspector">
+      {active && tab !== "compare" && <section ref={inspectorRef} tabIndex={-1} aria-label="Model inspector" className="model-inspector scrollbar-slim">
         <ModelDetailAside key={active.id} onClose={closeInspector} model={active} context={fitCtx} measured={measurements[active.id]}
           ollamaVersion={server?.version ?? null} host={server?.host || "http://localhost:11434"} hostLocal={server?.local ?? true}
           onSelectTag={setSelected} download={downloads[active.id]} hardware={profile}

@@ -413,7 +413,7 @@ test('Ollama installed while the app is open is picked up without Retry',async({
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
-for(const width of [800,1000]) test('minimum/default window fits core controls at '+width,async({page})=>{
+for(const width of [800,1000,1280]) test('minimum/default window fits core controls at '+width,async({page})=>{
   await page.setViewportSize({width,height:600});await boot(page);
   const row=page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true});await expect(row).toBeVisible();
   const rect=await row.boundingBox();expect(rect!.x+rect!.width).toBeLessThanOrEqual(width);
@@ -2358,5 +2358,31 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(page.getByRole('dialog')).toHaveCount(0);
     await expect(inspector).toBeFocused();
     await expect(inspector).toContainText('fixture-library:8b');
+  });
+}
+
+for (const [width,height,theme] of [[1440,900,'light'],[1280,800,'dark']] as const) {
+  test('a model opens beside the list without moving the page at '+width,async({page})=>{
+    await page.setViewportSize({width,height});
+    await page.addInitScript(theme=>localStorage.setItem('anchor.theme',theme),theme);
+    await boot(page,{installed:[{},{},...Array.from({length:24},(_,i)=>({id:'extra-'+i+':1b',name:'extra-'+i+':1b'}))]});
+    const list=page.getByLabel('Installed model list'),inspector=page.getByRole('region',{name:'Model inspector'});
+    const scroller=page.locator('main:visible > div'),top=()=>scroller.evaluate(el=>el.scrollTop);
+    await expect(list.getByRole('button',{name:'Sort by tool calls, most right first'}),'the check columns show in the window Anchor opens in').toBeVisible();
+    await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
+    await expect(inspector).toBeFocused();
+    expect(await top()).toBe(0);
+    for(const kept of [page.locator('main:visible h1'),page.getByRole('tab',{name:'Find',exact:true}),page.getByLabel('Fit context')]) await expect(kept).toBeInViewport();
+    await page.screenshot({path:test.info().outputPath('inspector-beside-'+width+'-'+theme+'.png')});
+
+    // From far down the list, the inspector is there without going back up for it.
+    const last=page.getByRole('button',{name:'Inspect extra-23:1b',exact:true});
+    await last.scrollIntoViewIfNeeded();
+    const before=await top();expect(before).toBeGreaterThan(200);
+    await last.click();
+    await expect(inspector).toContainText('extra-23:1b');
+    expect(await top()).toBe(before);
+    await expect(inspector.getByRole('button',{name:'Try model'})).toBeInViewport();
+    await expect(last).toBeInViewport();
   });
 }
