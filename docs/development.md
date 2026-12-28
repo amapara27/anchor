@@ -204,7 +204,7 @@ flowchart LR
 4. Publish (it must be marked latest, never a prerelease, or the updater won't see it):
 
    ```sh
-   V=1.0.3
+   V=1.1.0
    gh release create v$V \
      target/release/bundle/dmg/Anchor_${V}_aarch64.dmg \
      target/release/bundle/macos/Anchor.app.tar.gz \
@@ -227,8 +227,8 @@ The CLI ships to PyPI as `anchr` (command `anchor`) from `.github/workflows/publ
 
 ```sh
 pnpm test:e2e --only cli-package     # build the wheel and check an isolated uv install
-git tag cli-v1.0.3                   # must match the workspace Cargo version
-git push origin cli-v1.0.3
+git tag cli-v1.1.0                   # must match the workspace Cargo version
+git push origin cli-v1.1.0
 ```
 
 The macOS job runs the CLI fixtures and the wheel check, then a separate Ubuntu job uploads that exact wheel once the `pypi` environment approves. Running the workflow manually builds and checks without publishing. Only the Apple Silicon wheel is published; other platforms need their own install checks first.
