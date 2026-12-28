@@ -74,7 +74,7 @@ export function ModelDetailAside({model, context, measured, ollamaVersion, host,
         <div className="min-w-0 flex-1"><h2 className="break-words text-lg font-semibold tracking-tight">{model.name}</h2>
           <p className="data mt-0.5 truncate text-[12px] text-fg-muted">{model.id}</p>
         </div>
-        {onClose && <button aria-label="Close model details" onClick={onClose} className="-mr-1 rounded p-1 text-fg-muted transition-colors hover:bg-inset hover:text-fg"><XIcon className="size-4" /></button>}
+        {onClose && <button aria-label="Close model details" onClick={onClose} className="rounded p-1 text-fg-muted transition-colors hover:bg-inset hover:text-fg"><XIcon className="size-4" /></button>}
       </div>
       {download && download.status !== "done" ? <>
          <DownloadProgressBar download={download} totalBytes={model.spec.download_bytes} />

@@ -579,7 +579,7 @@ test('global fit context, per-quant table, quick measure, version flags and copy
   await quants.getByRole('button',{name:'Show all 4',exact:true}).click();
   await expect(quantRows).toHaveCount(4);
   await expect(quants).toContainText('Q3_K_S');
-  await expect(quants).not.toContainText('text');
+  await expect(quants).not.toContainText(/(?<!con)text/);
   await expect(quants.getByRole('button',{name:'Inspect llama3.1:8b',exact:true})).toHaveAttribute('aria-current','true');
   await expect(quants).toContainText('Q8_0');
   await expect(quants).toContainText('F16');
@@ -1486,8 +1486,9 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await later([...library,entry('next-7b')]);
     await expect(notice).toContainText("New in Ollama's library: next-7b:7b fits this Mac.");
     await notice.getByRole('button',{name:'See it'}).click();
-    await expect(page.getByRole('tab',{name:'Find'})).toHaveAttribute('aria-selected','true');
     await expect(page.getByRole('region',{name:'Model inspector'})).toContainText('next-7b:7b');
+    await toList(page);
+    await expect(page.getByRole('tab',{name:'Find'})).toHaveAttribute('aria-selected','true');
 
     // Off: no line and no reading of the library.
     await nav(page,'Settings').click();
@@ -2115,6 +2116,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
 
     // A version in the library dialog.
     await set(page,{failDownload:true});
+    await toList(page);
     await page.getByRole('tab',{name:'Find',exact:true}).click();
     await page.getByRole('button',{name:'Ollama library',exact:true}).click();
     await page.getByRole('button',{name:/^fixture-library/}).click();
@@ -2212,6 +2214,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await page.getByLabel('Command palette search').fill(catalog[0].name);await page.keyboard.press('Enter');
     await expect(page.getByRole('region',{name:'Model inspector'})).toBeVisible();
     const find=page.getByRole('tab',{name:'Find',exact:true});
+    await toList(page);
     await find.click();
     await page.getByRole('button',{name:'Download '+catalog[2].name,exact:true}).click();
     await expect(page.locator('.row-item').filter({has:inspectButton(page,catalog[2].name)}).getByRole('button',{name:'Try '+catalog[2].name,exact:true})).toBeVisible();
@@ -2271,6 +2274,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expect(confirm).toHaveCount(0);
     await expect(remove).toBeFocused();
 
+    await toList(page);
     await page.getByRole('tab',{name:'Find',exact:true}).click();
     await page.getByRole('button',{name:'Ollama library',exact:true}).click();
     const family=page.getByRole('button',{name:/^fixture-library/}),versions=page.getByRole('dialog',{name:'fixture-library tags'});

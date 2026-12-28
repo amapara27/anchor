@@ -124,7 +124,7 @@ function DownloadProgress({ pull }: { pull?: SlotState["pull"] }) {
 /** The measurements of one answer, as one line under it. */
 export function Numbers({ stats }: { stats: GenerationStats }) {
   return (
-    <div className="meta mt-4 text-[12px]">
+    <div className="meta mt-4 gap-x-3.5! text-[12px]!">
       <Meta k="Decode speed" title="How fast it writes">{formatTokSec(tokensPerSecond(stats))}</Meta>
       <Meta k="First token" title="How long until it starts">{stats.ttft_ms == null ? "—" : `${Math.round(stats.ttft_ms)} ms`}</Meta>
       <Meta k="Total">{formatDuration(stats.total_duration_ns)}</Meta>
