@@ -186,7 +186,7 @@ flowchart LR
 **One-time setup** (credentials never go in the repo or on the command line):
 
 - A **Developer ID Application** certificate in the login keychain. With more than one, set `APPLE_SIGNING_IDENTITY`.
-- An **App Store Connect API key** at `~/private_keys/AuthKey_<KEYID>.p8`, with the issuer ID in `~/private_keys/issuer_id`. Notarization is API-key only; there is deliberately no app-specific-password fallback.
+- An **App Store Connect API key** at `~/private_keys/AuthKey_<KEYID>.p8`, with the issuer ID in `~/private_keys/issuer_id`. Set `ANCHOR_KEY_DIR` if they are in another folder. Notarization is API-key only; there is deliberately no app-specific-password fallback.
 - The **updater signing key** at `~/.tauri/anchor.key` (or `TAURI_KEY_PATH`), with its password in the keychain item `anchor-updater-key`.
 - An **accepted Apple Developer agreement**. An expired one makes notarization fail with HTTP 403.
 

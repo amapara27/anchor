@@ -25,16 +25,17 @@ fi
 # Notarization auth. Deliberately API-key-only: Tauri hands notarytool a file
 # path, whereas an app-specific password would go in argv where any process on
 # the machine can read it. Do not add a password fallback.
-APPLE_API_KEY_PATH=$(ls "$HOME"/private_keys/AuthKey_*.p8 2>/dev/null | head -1) || true
-if [ -n "$APPLE_API_KEY_PATH" ] && [ -f "$HOME/private_keys/issuer_id" ]; then
+KEY_DIR="${ANCHOR_KEY_DIR:-$HOME/private_keys}"
+APPLE_API_KEY_PATH=$(ls "$KEY_DIR"/AuthKey_*.p8 2>/dev/null | head -1) || true
+if [ -n "$APPLE_API_KEY_PATH" ] && [ -f "$KEY_DIR/issuer_id" ]; then
   # Key ID is the filename suffix Apple assigns; the issuer is account-level,
   # so both live beside the key rather than in this file.
   APPLE_API_KEY=$(basename "$APPLE_API_KEY_PATH" .p8 | sed 's/^AuthKey_//')
-  APPLE_API_ISSUER=$(cat "$HOME/private_keys/issuer_id")
+  APPLE_API_ISSUER=$(cat "$KEY_DIR/issuer_id")
   echo "notarizing with API key $APPLE_API_KEY"
 else
-  echo "no notarization credentials: need ~/private_keys/AuthKey_*.p8" >&2
-  echo "and ~/private_keys/issuer_id (App Store Connect API key)" >&2
+  echo "no notarization credentials: need $KEY_DIR/AuthKey_*.p8" >&2
+  echo "and $KEY_DIR/issuer_id (App Store Connect API key)" >&2
   exit 1
 fi
 
