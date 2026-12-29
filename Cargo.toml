@@ -32,3 +32,7 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# macOS 27 won't load stripped build helpers when the target is macOS 15.
+[profile.release.build-override]
+strip = false
