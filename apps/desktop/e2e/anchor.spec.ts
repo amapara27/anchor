@@ -122,6 +122,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
               const slot='abc'[i];
               if(state.compareStop) {emit(args.onEvent,{kind:'failed',slot,message:'Comparison stopped'});continue;}
               emit(args.onEvent,{kind:'status',slot,phase:'generating'});emit(args.onEvent,{kind:'token',slot,text:'Answer from '});await sleep(400);
+              while(state.hold&&!state.compareStop) await sleep(20);
               if(state.compareStop) {emit(args.onEvent,{kind:'failed',slot,message:'cancelled'});continue;}
               emit(args.onEvent,{kind:'token',slot,text:model});
               emit(args.onEvent,{kind:'result',slot,response:'Answer from '+model+(options.answerExtra??''),stats:{...stats}});
@@ -148,7 +149,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
             localStorage.setItem('e2e.comparisons',JSON.stringify([...JSON.parse(localStorage.getItem('e2e.comparisons')??'[]'),comparison]));return comparison.id;
           }
           case 'create_context_copy': {
-            await sleep(400);if(args.from===options.noTools) throw 'ollama error: unsupported architecture';
+            await sleep(400);while(state.hold) await sleep(20);if(args.from===options.noTools) throw 'ollama error: unsupported architecture';
             const taken=state.models.find((m:any)=>m.id===args.name); if(taken) return {created:false,num_ctx:taken.num_ctx??null};
             state.models.push({...state.models.find((m:any)=>m.id===args.from),id:args.name,name:args.name,num_ctx:args.numCtx});return {created:true,num_ctx:args.numCtx};
           }
@@ -156,7 +157,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'stop_tool_check':state.toolStop=true;return;
           case 'check_tools': {
             state.toolStop=false;if(args.model===options.noTools) throw "This model can't be given tools in Ollama, so there is nothing to check.";
-            for(let done=0;done<50;done++) {if(state.toolStop)return;emit(args.onEvent,{done,total:50});await sleep(10);}
+            for(let done=0;done<50;done++) {if(state.toolStop)return;emit(args.onEvent,{done,total:50});await sleep(10);while(state.hold&&!state.toolStop) await sleep(20);}
             const answer=(i:number,kind:string)=>({id:'q'+i,kind,outcome:'right',prompt:'Request '+i,tools:['a_tool'],reason:null,expected:kind==='none'?null:{name:'a_tool',arguments:{n:i}},calls:kind==='none'?[]:[{name:'a_tool',arguments:{n:i}}],text:''});
             const answers:any[]=Array.from({length:50},(_,i)=>answer(i,i<20?'one':i<40?'choose':'none'));
             Object.assign(answers[0],{outcome:'wrong_type',prompt:'Find the prime factors of the number 123456.',reason:'number was "123456", expected 123456',expected:{name:'number_analysis_prime_factors',arguments:{number:123456}},calls:[{name:'number_analysis_prime_factors',arguments:{number:'123456'}}]});
@@ -169,7 +170,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'stop_rule_check':state.ruleStop=true;return;
           case 'check_rules': {
             state.ruleStop=false;
-            for(let done=0;done<30;done++) {if(state.ruleStop)return;emit(args.onEvent,{done,total:30});await sleep(15);}
+            for(let done=0;done<30;done++) {if(state.ruleStop)return;emit(args.onEvent,{done,total:30});await sleep(15);while(state.hold&&!state.ruleStop) await sleep(20);}
             const answers=Array.from({length:30},(_,i)=>({rule:'Rule '+i%10,question:'Question about rule '+i%10,length:[1000,6000,13000][Math.floor(i%15/5)],right:true,text:'Fine'}));
             Object.assign(answers[14],{rule:'Always write dates as YYYY-MM-DD.',right:false,text:'People landed on July 20, 1969.'});
             state.ruleChecks={...state.ruleChecks,[args.model]:{model:args.model,digest:'build',rule_set:'test',ollama_version:'0.11',finished_ms:Date.now(),answers}};return;
@@ -178,7 +179,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'stop_prompt_wait':state.waitStop=true;return;
           case 'measure_prompt_wait': {
             state.waitStop=false;
-            for(const size of args.sizes) {emit(args.onEvent,size);for(let i=0;i<40;i++){if(state.waitStop)return null;await sleep(10);}}
+            for(const size of args.sizes) {emit(args.onEvent,size);for(let i=0;i<40||state.hold===true||state.hold===size;i++){if(state.waitStop)return null;await sleep(10);}}
             // The second model rereads the chat, fails its larger size and was measured on an older Ollama.
             const rough=args.model===catalog[1].id;
             const sizes=args.sizes.map((n:number)=>({num_ctx:n,prompt_tokens:Math.round(n*0.8),first_ms:n*1.1,next_ms:rough?n*1.1:420,next_reused_tokens:rough?4:Math.round(n*0.79),...(rough?{}:{decode_tps:24})}));
@@ -222,7 +223,7 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
           case 'latest_measurements': return Object.values(Object.fromEntries(state.runs.filter(current).map((r:any)=>[r.model_name,r])));
           case 'run_benchmark': {
             state.benchStop=false;emit(args.onEvent,{kind:'status',message:'Warming up'});
-            while(state.hold) await sleep(20);
+            while(state.hold&&!state.benchStop) await sleep(20);
             if(state.benchFail) {
               const row={...runFor(args.model),id:'partial-'+Date.now(),prompt_id:'classify',prompt_tokens:768,gen_tokens:32,num_ctx:1024,decode_tps_median:null};
               emit(args.onEvent,{kind:'scenario_started',scenario_id:'classify',num_ctx:1024,index:1,total:9});
@@ -258,6 +259,8 @@ async function boot(page: Page, options: {longChat?: boolean; availableUpdate?: 
   await expect(page.getByRole('heading',{name:'Explore',exact:true})).toBeVisible();
 }
 const nav = (page: Page, name: string) => ({click: async () => { await page.getByRole('navigation',{name:'Tools'}).getByRole('button',{name,exact:true}).click(); }});
+/** While on, simulated runs go on until they are stopped, so a test never races a slow machine. A context size holds a long-prompt check there. */
+const hold = (page: Page, on: boolean | number) => page.evaluate(on => { (window as any).__e2e.hold = on; }, on);
 async function selectModel(page: Page, label: string, name: string) {
   await page.getByRole('combobox',{name:label}).click();
   await page.getByRole('option').filter({hasText:name}).first().click();
@@ -287,9 +290,11 @@ test('models → inspect → context → try → navigation preserves conversati
   await page.getByRole('button',{name:'Try model'}).click();
   await expect(page.getByRole('combobox',{name:'Chat model'})).toContainText(catalog[0].name);
   await page.getByRole('textbox',{name:'Message',exact:true}).fill('Explain a local model');
+  await hold(page,true);
   await page.getByRole('button',{name:'Send message'}).click();
   await nav(page,'Explore').click();
   await expect(page.getByRole('status',{name:'Activity'})).toContainText('Trying');
+  await hold(page,false);
   await nav(page,'Try').click();
   await expect(page.getByText('A useful local answer.',{exact:true})).toBeVisible();
   await page.getByRole('textbox',{name:'Message',exact:true}).fill('A draft worth keeping');
@@ -340,8 +345,10 @@ test('Find suggestions use installed metadata, filter and keyboard selection',as
 test('empty installation → find → download → installed; removal requires confirmation',async({page})=>{
   await boot(page,{empty:true});await page.getByRole('button',{name:'Find a model',exact:true}).click();
   await page.getByLabel('Filter suggested models').fill(catalog[0].name);
+  await hold(page,true);
   await page.getByRole('button',{name:'Download '+catalog[0].name,exact:true}).click();
   await expect(page.getByRole('status',{name:'Activity'})).toContainText('downloading');
+  await hold(page,false);
   await page.getByRole('tab',{name:'Installed',exact:true}).click();
   await page.getByRole('button',{name:'Inspect '+catalog[0].name,exact:true}).click();
   await page.getByRole('button',{name:'Remove model',exact:true}).click();
@@ -356,11 +363,13 @@ test('comparison survives navigation and can be stopped elsewhere',async({page})
   await boot(page);await nav(page,'Compare').click();
   await selectModel(page,'Model A model',catalog[0].name);await selectModel(page,'Model B model',catalog[1].name);
   await page.getByLabel('Prompt',{exact:true}).fill('Compare explanations');
+  await hold(page,true);
   await page.getByRole('button',{name:'Run comparison'}).click();await nav(page,'Settings').click();
   await page.getByRole('status',{name:'Activity'}).getByRole('button',{name:'Stop comparison'}).click();
   await nav(page,'Compare').click();
   await expect(page.getByText('Comparison stopped').first()).toBeVisible();
   await expect(page.getByLabel('Prompt',{exact:true})).toHaveValue('Compare explanations');
+  await hold(page,false);
   await page.getByRole('button',{name:'Run comparison'}).click();
   await expect(page.getByText('Answer from '+catalog[0].id,{exact:true})).toBeVisible();
   await expect(page.getByText('Answer from '+catalog[1].id,{exact:true})).toBeVisible();
@@ -370,8 +379,10 @@ test('model → benchmark handoff, cancellation, completion and stored results',
   await boot(page);await page.getByRole('button',{name:'Inspect '+catalog[1].name,exact:true}).click();
   await page.getByRole('region',{name:'Model inspector'}).getByRole('button',{name:'Benchmark',exact:true}).click();
   await expect(page.getByRole('combobox',{name:'Benchmark model'})).toContainText(catalog[1].name);
+  await hold(page,true);
   await page.getByRole('button',{name:'Run suite',exact:true}).click();await nav(page,'Explore').click();
   await page.getByRole('status',{name:'Activity'}).getByRole('button',{name:'Stop benchmark'}).click();
+  await hold(page,false);
   await nav(page,'Benchmark').click();await expect(page.getByRole('button',{name:'Run suite',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Run suite',exact:true}).click();
   await expect(page.getByText('32.0',{exact:true}).first()).toBeVisible();
@@ -1174,6 +1185,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     const section=page.getByRole('region',{name:'Model inspector'}).getByRole('region',{name:'Tool calls'});
     await expand(section);
     await expect(section).toContainText('50 fixed questions');
+    await hold(page,true);
     await section.getByRole('button',{name:'Check tool calls',exact:true}).click();
     await expect(section).toContainText(/Question \d+ of 50/);
     await section.getByRole('button',{name:'Stop',exact:true}).click();
@@ -1184,6 +1196,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await nav(page,'Settings').click();
     const activity=page.getByRole('status',{name:'Activity'});
     await expect(activity).toContainText('Checking tool calls on '+catalog[0].id);
+    await hold(page,false);
     await expect(activity).toHaveCount(0);
     await nav(page,'Explore').click();
     await expect(section).toContainText('47 of 50 right on this Mac, with this build.');
@@ -1221,8 +1234,10 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     const copy=catalog[0].id+'-32k';
     await open(catalog[0].name);
     await expect(group.getByText(/won't fit/)).toHaveCount(width===800?1:0);
+    await hold(page,true);
     await group.getByRole('button',{name:'Create '+copy,exact:true}).click();
     await expect(group.getByRole('button',{name:'Creating…'})).toBeDisabled();
+    await hold(page,false);
     await expect(group.getByRole('status')).toHaveText("Created. It shares "+catalog[0].id+"'s weights, so it takes almost no extra disk space.");
     await expect(group).toContainText(copy);
     await expect(group.getByRole('button',{name:'Copy',exact:true})).toBeVisible();
@@ -1265,8 +1280,10 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await expand(section);
     await expect(section).toContainText('at 4K, 16K.');
     await expect(section).toContainText('Left out, not enough GPU memory: 32K.');
+    await hold(page,4096);
     await section.getByRole('button',{name:'Check long prompts',exact:true}).click();
     await expect(section).toContainText('Measuring 4K');
+    await hold(page,16384);
     await expect(section).toContainText('Measuring 16K');
     await section.getByRole('button',{name:'Stop',exact:true}).click();
     await expect(section.getByRole('button',{name:'Check long prompts',exact:true})).toBeEnabled();
@@ -1277,6 +1294,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     const activity=page.getByRole('status',{name:'Activity'});
     await expect(activity).toContainText('Measuring long prompts on '+catalog[0].id);
     await expect(activity.getByRole('button',{name:'Stop measuring',exact:true})).toBeVisible();
+    await hold(page,false);
     await expect(activity).toHaveCount(0);
     await nav(page,'Explore').click();
     expect(await asked()).toEqual([[4096,16384],[4096,16384]]);
@@ -1388,6 +1406,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     const start=section.getByRole('button',{name:'Check early rules',exact:true});
     await expand(section);
     await expect(section).toContainText('This gives 10 rules at the start');
+    await hold(page,true);
     await start.click();
     await expect(section).toContainText(/Question \d+ of 30/);
     await section.getByRole('button',{name:'Stop',exact:true}).click();
@@ -1398,6 +1417,7 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await nav(page,'Settings').click();
     const activity=page.getByRole('status',{name:'Activity'});
     await expect(activity).toContainText('Checking early rules on '+catalog[0].id);
+    await hold(page,false);
     await expect(activity).toHaveCount(0);
     await nav(page,'Explore').click();
     await expect(section.getByRole('row',{name:'1K tokens 10 of 10'})).toBeVisible();
@@ -1634,8 +1654,10 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     await current.getByRole('button',{name:'Documents',exact:true}).click();
     await expect(pick('Gemma 4 E4B')).toHaveCount(0);
     await expect(pick('Qwen 3.5 4B')).toContainText('Fits at 32K');
+    await hold(page,true);
     await pick('Qwen 3.5 4B').getByRole('button',{name:'Download Qwen 3.5 4B',exact:true}).click();
     await expect(pick('Qwen 3.5 4B').getByRole('button',{name:'Cancel download',exact:true})).toBeVisible();
+    await hold(page,false);
 
     const ask=current.getByRole('button',{name:'Ask it something',exact:true});
     await expect(ask).toBeVisible();
@@ -2802,16 +2824,20 @@ for (const [width,theme] of [[1440,'light'],[800,'dark']] as const) {
     for(const [name,running,result] of [['Tool calls',/Question \d+ of 50/,'47 of 50'],['Long prompts','Measuring 16K','18.0 s at 16K'],['Early rules',/Question \d+ of 30/,'9 of 10 at 13K']] as const){
       const row=check(name),start=row.getByRole('button',{name:'Check '+name.toLowerCase(),exact:true});
       await expect(start).toHaveText('Check');
+      await hold(page,name==='Long prompts'?16384:true);
       await start.click();await expect(row).toContainText(running);
       await row.getByRole('button',{name:'Stop',exact:true}).click();
       await expect(row).toContainText('Not checked');
+      await hold(page,false);
       await start.click();await expect(row).toContainText(result,{timeout:15_000}); // GitHub's Macs run the simulated check slowly
       await expect(row.getByRole('button',{name:'Check '+name.toLowerCase()+' again',exact:true})).toHaveText('Again');
       await expect(row.getByRole('table')).toHaveCount(0);
     }
     await expect(check('Early rules'),'measured on Ollama 0.11').toContainText('stale');
+    await hold(page,true);
     await check('Decode speed').getByRole('button',{name:'Check decode speed',exact:true}).click();
     await expect(check('Decode speed')).toContainText('Measuring…');
+    await hold(page,false);
     await expect(check('Decode speed')).toContainText('32.0 tok/s');
     await expect(check('Decode speed')).not.toContainText('est.');
     for(const name of ['Decode speed','Tool calls','Long prompts','Early rules']){
